@@ -179,6 +179,8 @@ export function registerLayoutAdminRoutes(app, { pool, withTransaction, requireU
       }
       const result = await withTransaction(async (client) => {
         const floors = await lockFloors(client, [floorNumber], input.expectedVersions);
+        const duplicate = await client.query("SELECT 1 FROM library_tables WHERE floor_number=$1 AND lower(trim(label))=lower(trim($2))", [floorNumber,input.label]);
+        if (duplicate.rowCount) throw httpError("A table with this label already exists on this floor. Choose another label.",409,"TABLE_LABEL_EXISTS");
         const half = rotatedFootprint(input.dimensions, input.rotation);
         assertPositionInFloor(floors.get(floorNumber).layout, input.position, half);
         const tableId = `F${floorNumber}-ADM-${randomUUID()}`;

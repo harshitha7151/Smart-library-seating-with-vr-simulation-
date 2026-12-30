@@ -1,3 +1,4 @@
+import { BookingInfo } from "./BookingInfo";
 import { useEffect, useState } from "react";
 import "./SeatPanel3D.css";
 import { STATUS } from "./scene3DData";
@@ -73,8 +74,9 @@ export default function SeatPanel3D({
           {availabilityWarning && <p className="sp3d-error" role="status">Availability could not be checked. The booking will be confirmed only if the SeatSpace API accepts it.</p>}
           <label>Start time<input required type="datetime-local" value={startLocal} onChange={(event) => updateTime("startLocal", event.target.value)} /></label>
           <label>End time<input required type="datetime-local" value={endLocal} onChange={(event) => updateTime("endLocal", event.target.value)} /></label>
+          <BookingInfo startAt={startLocal} endAt={endLocal}/>
           {bookingError && <p className="sp3d-error" role="alert">{bookingError}</p>}
-          <button className="sp3d-btn-book" disabled={busy}>{busy ? "Booking…" : isAuthenticated ? "Confirm booking" : "Sign in to book"}</button>
+          <button className="sp3d-btn-book" disabled={busy || !(Date.parse(endLocal)>Date.parse(startLocal))}>{busy ? "Booking…" : isAuthenticated ? "Confirm booking" : "Sign in to book"}</button>
         </form>
       )}
       {status !== STATUS.AVAILABLE && (

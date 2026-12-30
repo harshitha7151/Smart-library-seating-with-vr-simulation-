@@ -27,16 +27,18 @@ public sealed class SeatSpacePlayerController : MonoBehaviour
         var direction = Vector3.zero;
         if (keyboardInputEnabled)
         {
+            var turn = (Input.GetKey(KeyCode.E) ? 1 : 0) - (Input.GetKey(KeyCode.Q) ? 1 : 0);
+            if (turn != 0) transform.RotateAround(viewCamera.transform.position, Vector3.up, turn * 85f * Time.deltaTime);
             var forward = viewCamera.transform.forward;
             forward.y = 0f;
             forward.Normalize();
             var right = viewCamera.transform.right;
             right.y = 0f;
             right.Normalize();
-            if (Input.GetKey(KeyCode.W)) direction += forward;
-            if (Input.GetKey(KeyCode.S)) direction -= forward;
-            if (Input.GetKey(KeyCode.D)) direction += right;
-            if (Input.GetKey(KeyCode.A)) direction -= right;
+            if (Input.GetKey(KeyCode.W) || Input.GetKey(KeyCode.UpArrow)) direction += forward;
+            if (Input.GetKey(KeyCode.S) || Input.GetKey(KeyCode.DownArrow)) direction -= forward;
+            if (Input.GetKey(KeyCode.D) || Input.GetKey(KeyCode.RightArrow)) direction += right;
+            if (Input.GetKey(KeyCode.A) || Input.GetKey(KeyCode.LeftArrow)) direction -= right;
         }
         direction.y = 0f;
         if (direction.sqrMagnitude > 1f) direction.Normalize();

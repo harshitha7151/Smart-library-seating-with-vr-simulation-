@@ -23,9 +23,9 @@ test("a wall across the floor prevents a route", () => {
 });
 
 test("mapped starting points are walkable and can be used for routing", () => {
-  const starts = navigationStarts(layout, tables);
+  const starts = navigationStarts({ ...layout, shelves: [{x:-3,z:1,w:0.5,d:2}] }, tables);
   assert.equal(starts[0].id, "entrance");
-  const point = starts.find((start) => start.id === "table:T1");
+  const point = starts.find((start) => start.id === "bookshelf");
   assert.ok(point);
   assert.ok(createWalkability(layout, tables)(point.position));
   assert.equal(planRoute(layout, tables, "T1-S1", point.position)?.seatId, "T1-S1");

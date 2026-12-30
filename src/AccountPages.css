@@ -29,3 +29,10 @@
   .account-actions { width: 100%; }
   .account-actions button { flex: 1; }
 }
+
+.password-input-wrap { position: relative; display: flex; align-items: center; }
+.password-input-wrap input { padding-right: 46px; }
+.password-visibility { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 38px; height: 38px; padding: 8px; border: 0; border-radius: 7px; background: transparent; color: #63766d; cursor: pointer; }
+.password-visibility:hover { background: #eef2f0; color: #19483a; }
+.password-visibility:focus-visible { outline: 3px solid #c6a45e88; }
+.password-visibility svg { width: 20px; height: 20px; }

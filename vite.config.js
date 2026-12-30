@@ -1,3 +1,4 @@
+import { createBrotliDecompress } from "node:zlib"
 import { createReadStream, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 import react from '@vitejs/plugin-react'
@@ -7,9 +8,14 @@ function unityDataResponseHeaders() {
   const serveUnityData = (root) => (req, res, next) => {
     if (!['GET', 'HEAD'].includes(req.method)) return next()
     const pathname = new URL(req.url || '/', 'http://vite.local').pathname
-    if (pathname !== '/unity/Build/unity.data.br') return next()
+    const types = new Map([
+      ['/unity/Build/unity.data.br', 'application/octet-stream'],
+      ['/unity/Build/unity.framework.js.br', 'application/javascript'],
+      ['/unity/Build/unity.wasm.br', 'application/wasm'],
+    ])
+    if (!types.has(pathname)) return next()
 
-    const file = resolve(root, 'unity/Build/unity.data.br')
+    const file = resolve(root, pathname.slice(1))
     let stat
     try {
       stat = statSync(file)
@@ -19,15 +25,20 @@ function unityDataResponseHeaders() {
     }
 
     res.statusCode = 200
-    res.setHeader('Content-Type', 'application/octet-stream')
-    res.setHeader('Content-Encoding', 'br')
-    res.setHeader('Content-Length', String(stat.size))
+    const brotli = /\bbr\b/.test(req.headers['accept-encoding'] || '')
+    res.setHeader('Content-Type', types.get(pathname))
+    res.setHeader('Vary', 'Accept-Encoding')
+    if (brotli) {
+      res.setHeader('Content-Encoding', 'br')
+      res.setHeader('Content-Length', String(stat.size))
+    }
     res.setHeader('Cache-Control', 'no-cache')
     if (req.method === 'HEAD') return res.end()
 
     const stream = createReadStream(file)
     stream.on('error', next)
-    stream.pipe(res)
+    if (brotli) stream.pipe(res)
+    else stream.pipe(createBrotliDecompress()).on('error', next).pipe(res)
   }
 
   return {

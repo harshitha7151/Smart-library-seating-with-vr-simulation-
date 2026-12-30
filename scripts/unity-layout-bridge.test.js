@@ -12,7 +12,8 @@ function player() {
   const calls = [];
   const parent = { postMessage: (...args) => messages.push(args) };
   const elements = new Map();
-  const element = () => ({ style: {}, addEventListener() {}, focus() {}, appendChild() {} });
+  const element = () => ({ style: {}, addEventListener() {}, focus() {}, appendChild() {},
+    getContext: () => ({ getExtension: () => null }) });
   let loader;
   const body = { appendChild: (child) => { loader = child; } };
   const window = {
@@ -29,7 +30,8 @@ function player() {
   };
   let finish;
   const instance = { SendMessage: (...args) => calls.push(args), SetFullscreen() {} };
-  vm.runInNewContext(script, { window, document, Event: class {}, createUnityInstance: () => new Promise((resolve) => { finish = () => resolve(instance); }) });
+  vm.runInNewContext(script, { window, document, Event: class {}, enableLibraryControls() {},
+    createUnityInstance: () => new Promise((resolve) => { finish = () => resolve(instance); }) });
   return { handlers, messages, calls, parent, start: () => loader.onload(), finish: () => finish(), window };
 }
 

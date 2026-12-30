@@ -26,7 +26,7 @@ try {
   console.error(`MongoDB activity event storage is unavailable${reason ? ` (${reason})` : ""}; the API will run with a degraded health status.`);
 }
 
-const server = app.listen(port, () => console.log(`SeatSpace API listening on http://localhost:${port}`));
+const server = app.listen(port, process.env.SEATSPACE_PHONE === "1" ? "127.0.0.1" : undefined, () => console.log(`SeatSpace API listening on http://localhost:${port}`));
 await expireBookings().catch(() => console.error("Could not run booking expiry during startup."));
 const expiryTimer = setInterval(() => {
   expireBookings().catch(() => console.error("Booking expiry check failed; it will retry on the next interval."));

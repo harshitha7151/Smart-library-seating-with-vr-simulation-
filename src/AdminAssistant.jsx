@@ -57,6 +57,19 @@ export default function AdminAssistant({ onChanged }) {
         const seats=suggestedSeats(table,parsed.count);
         if (seats.length!==parsed.count) { setMessage("Cannot suggest enough distinct positions. Use the layout editor."); return; }
         setProposal({ title:`Add ${seats.length} seats to ${tableDisplayLabel(table)} on floor ${table.floor}`, path:`/api/admin/layout/tables/${encodeURIComponent(table.id)}/seats`, method:"POST", body:{seats,expectedVersions:versions} });
+      } else if (parsed.operation === "deactivate" && parsed.seat == null) {
+        // Only an explicit, single-table command can deactivate a whole table.
+        const wholeTable = /^(?:remove|deactivate)\s+(?:table\s+)?t\d+(?:\s+(?:on\s+)?(?:floor\s*[34]|(?:3rd|4th|third|fourth)\s+floor))?[.!]?$/i;
+        if (!wholeTable.test(command.trim())) {
+          setMessage("Specify one table (remove T25) or one seat (remove S4 from T25).");
+          return;
+        }
+        const count = table.seats.filter(s => s.isActive).length;
+        setProposal({
+          title: `Deactivate table ${tableDisplayLabel(table)} on floor ${table.floor} and its ${count} active seats`,
+          path: `/api/admin/layout/tables/${encodeURIComponent(table.id)}/deactivate`,
+          method: "POST", body: { expectedVersions: versions },
+        });
       } else if (parsed.operation === "deactivate") {
         const seat=table.seats.find((s) => s.number===parsed.seat && s.isActive);
         if (!seat) { setMessage("Specify an active seat number and its table."); return; }
@@ -91,7 +104,7 @@ export default function AdminAssistant({ onChanged }) {
     finally { setBusy(false); }
   }
   return <section className="alp-section"><h2>Admin assistant</h2><form className="alp-form" onSubmit={prepare}>
-    <label>Layout command<input value={command} onChange={(e)=>setCommand(e.target.value)} required maxLength="500" placeholder="Add six seats to T11" /></label>
+    <label>Layout command<input value={command} disabled={busy} onChange={(e)=>{setCommand(e.target.value); setProposal(null); setMessage("");}} required maxLength="500" placeholder="Add six seats to T11" /></label>
     <button className="alp-secondary" disabled={busy}>Prepare proposal</button></form>
     {message && <p role="status">{message}</p>}
     {proposal && <><h3>{proposal.title}</h3>{proposal.needsPosition && [0,1].map((i)=><label key={i}>Verified destination {i ? "Z" : "X"}<input type="number" step="any" value={proposal.body.position[i]} onChange={(e)=>{const position=[...proposal.body.position];position[i]=e.target.value;setProposal({...proposal,body:{...proposal.body,position}});}} /></label>)}

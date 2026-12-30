@@ -1,3 +1,4 @@
+import { BookingInfo } from "./BookingInfo";
 import { useState } from "react";
 import { apiRequest } from "./api";
 import { requestedClockRange } from "../shared/assistant-time";
@@ -64,7 +65,7 @@ export default function AssistantPage({ onHome, onNavigate, onSelectSeat, onBook
       </form>
       {error && <p className="account-error" role="alert">{error}</p>}{notice && <p className="account-success" role="status">{notice}</p>}
       {result && <section aria-live="polite"><p>{result.message}</p>
-        {result.seats && <p>{new Date(result.startAt).toLocaleString()} – {new Date(result.endAt).toLocaleTimeString()}</p>}
+        {result.kind === "book" ? <BookingInfo startAt={result.startAt} endAt={result.endAt}/> : result.seats && <p>{new Date(result.startAt).toLocaleString()} – {new Date(result.endAt).toLocaleTimeString()}</p>}
         {result.seats?.map((seat) => <article className="account-row" key={seat.seatId}><div><strong>{seat.seatId}</strong><span>Floor {seat.floorNumber} · {seat.label}</span></div>
           {result.kind === "book" ? <button className="account-primary" disabled={busy} onClick={() => confirmBooking(seat)}>Confirm booking</button>
             : <button className="account-secondary" onClick={() => onSelectSeat(seat)}>View seat</button>}</article>)}

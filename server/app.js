@@ -12,7 +12,7 @@ import { bookingSchema, bookingWindowError, loginRequestSchema, rvceEmailSchema,
 import { checkInDecision, configuredCheckInGrace } from "./lifecycle.js";
 import { registerLayoutAdminRoutes } from "./layout-admin.js";
 import { isAdministrator, verifyGoogleCredential } from "./google-auth.js";
-import { navigationStarts, planRoute } from "./navigation.js";
+import { navigationStarts, routePlanner } from "./navigation.js";
 import { registerAssistant } from "./assistant.js";
 import { findNavigationBooking } from "./navigation-booking.js";
 
@@ -45,7 +45,7 @@ app.use(cors({
 }));
 app.use(express.json({ limit: "64kb" }));
 app.use(cookieParser());
-app.use("/api/auth", rateLimit({ windowMs: 15 * 60 * 1000, limit: 25, standardHeaders: "draft-8", legacyHeaders: false }));
+app.use("/api/auth", rateLimit({ skip: req => req.method === "GET" || req.method === "HEAD", windowMs: 15 * 60 * 1000, limit: 25, standardHeaders: "draft-8", legacyHeaders: false }));
 
 const signupSchema = z.object({
   email: rvceEmailSchema,
@@ -173,11 +173,33 @@ app.post("/api/auth/login", async (req, res) => {
 });
 
 app.post("/api/auth/admin/login", async (req, res) => {
-  const input = z.object({ email: z.string().trim().email().max(254).transform((v) => v.toLowerCase()), password: z.string().min(1).max(128) }).parse(req.body);
-  const result = await pool.query("SELECT id,email,display_name AS \"displayName\",password_hash FROM users WHERE email=$1", [input.email]);
-  const user = result.rows[0];
-  if (!isAdministrator(input.email) || !user?.password_hash || !(await bcrypt.compare(input.password, user.password_hash))) {
-    return res.status(401).json({ error: "Administrator email or password is incorrect." });
+  const parsed = z.object({
+    email: z.string().trim().email().max(254).transform((v) => v.toLowerCase()),
+    password: z.string().min(1).max(128),
+  }).safeParse(req.body);
+  if (!parsed.success) {
+    const error = parsed.error.issues[0].path[0] === "password"
+      ? "Enter a password between 1 and 128 characters."
+      : "Enter a valid administrator email address.";
+    return res.status(400).json({ error });
+  }
+  const input = parsed.data;
+  let user;
+  try {
+    const result = await pool.query('SELECT id,email,display_name AS "displayName",password_hash FROM users WHERE email=$1', [input.email]);
+    user = result.rows[0];
+  } catch (error) {
+    console.error("Administrator lookup failed", error.code);
+    return res.status(503).json({ code: "ADMIN_LOOKUP_FAILED", error: "Could not check the administrator account because the database query failed. Please try again later." });
+  }
+  if (!user || !isAdministrator(input.email)) {
+    return res.status(401).json({ error: "No administrator account found for this email address." });
+  }
+  if (!user.password_hash) {
+    return res.status(401).json({ error: "No password has been set for this administrator account. Contact the system administrator." });
+  }
+  if (!(await bcrypt.compare(input.password, user.password_hash))) {
+    return res.status(401).json({ error: "Incorrect administrator password. Please try again." });
   }
   res.cookie(sessionCookie, jwt.sign({ sub: user.id }, process.env.JWT_SECRET, { expiresIn: "8h", issuer: "seatspace" }), cookieOptions);
   delete user.password_hash;
@@ -420,6 +442,8 @@ app.get("/api/floors/:floorNumber/availability", async (req, res) => {
   res.json({ floorNumber, startAt: range.startAt, endAt: range.endAt, seats: result.rows });
 });
 
+app.get("/api/booking-policy", (_req,res) => res.json({ checkInGraceMinutes: checkInGraceMinutes() }));
+
 app.post("/api/bookings", requireUser, async (req, res) => {
   const input = bookingSchema.parse(req.body);
   const startAt = new Date(input.startAt);
@@ -517,17 +541,25 @@ app.get("/api/navigation/bookings/:id", requireUser, async (req, res) => {
   if (!snapshot.rowCount) return res.status(404).json({ error: "Floor layout not found." });
   const row = snapshot.rows[0];
   const starts = navigationStarts(row.layout, row.tables);
-  if (req.query.listStarts === "1") return res.json({ ...destination, layoutVersion: String(row.layout_version), starts });
-  let start = starts.find((item) => item.id === (req.query.start || "entrance"));
+  const from = routePlanner(row.layout, row.tables, booking.seat_id);
+  if (req.query.listStarts === "1") return res.json({ ...destination, layoutVersion: String(row.layout_version),
+    starts: starts.flatMap(start => {
+      const route = from(start.position);
+      if (!route || route.points.length < 2) return [];
+      const metres = route.steps.reduce((sum, step) => sum + step.distance, 0);
+      return [{ ...start, metres: Math.round(metres * 10) / 10 }];
+    }).sort((a,b) => Number(b.id === "entrance") - Number(a.id === "entrance") || b.metres - a.metres) });
+  let start = starts.find(item => item.id === (req.query.start || "entrance"));
   if (req.query.x !== undefined || req.query.z !== undefined) {
     const x = Number(req.query.x), z = Number(req.query.z);
-    if (req.query.startFloor === undefined || Number(req.query.startFloor) !== floor || !Number.isFinite(x) || !Number.isFinite(z)
+    if (req.query.x === undefined || req.query.z === undefined || req.query.startFloor === undefined
+      || Number(req.query.startFloor) !== floor || !Number.isFinite(x) || !Number.isFinite(z)
       || Math.abs(x) > 1000 || Math.abs(z) > 1000)
       return res.status(422).json({ error: "Choose a valid position on the destination floor." });
     start = { id: "current", label: "Current virtual position", position: { x, z } };
   }
   if (!start) return res.status(422).json({ error: "Choose a current mapped starting point." });
-  const route = planRoute(row.layout, row.tables, booking.seat_id, start.id === "entrance" ? null : start.position);
+  const route = from(start.position);
   if (!route) return res.status(422).json({ error: "No clear route can be calculated from this starting point. Choose another mapped point or ask library staff." });
   res.json({ ...route, ...destination, destination: route.destination, layoutVersion: String(row.layout_version), startLabel: start.label });
 });
@@ -535,10 +567,13 @@ app.get("/api/navigation/bookings/:id", requireUser, async (req, res) => {
 app.get("/api/bookings/mine", requireUser, async (req, res) => {
   await expireBookings();
   const result = await pool.query(
-    `SELECT b.id, b.seat_id AS "seatId", COALESCE(b.booked_table_id,s.table_id) AS "tableId",
-       b.booked_floor_number AS "floorNumber", b.booked_table_label AS "tableLabel", b.start_at AS "startAt", b.end_at AS "endAt",
+    `SELECT b.id, b.seat_id AS "seatId",
+       COALESCE(b.booked_table_id,s.table_id) AS "tableId",
+       COALESCE(b.booked_table_label,t.label) AS "tableLabel",
+       'S' || s.seat_number AS "seatLabel",
+       b.booked_floor_number AS "floorNumber", b.start_at AS "startAt", b.end_at AS "endAt",
        b.check_in_deadline AS "checkInDeadline", b.checked_in_at AS "checkedInAt", b.checked_out_at AS "checkedOutAt", b.status
-     FROM bookings b JOIN seats s ON s.id = b.seat_id
+     FROM bookings b JOIN seats s ON s.id = b.seat_id JOIN library_tables t ON t.id = s.table_id
      WHERE b.user_id = $1 ORDER BY b.start_at DESC LIMIT 100`,
     [req.user.id],
   );

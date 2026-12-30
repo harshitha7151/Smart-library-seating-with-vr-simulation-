@@ -214,7 +214,7 @@ export default function UnityLibraryPage({ user, bookingId, navigationStart = "e
       <header className="unity-page-header">
         <button className="unity-brand" onClick={onHome}>SeatSpace</button>
         <div className="unity-page-actions">
-          <button onClick={onOpenMap}>Current 3D map</button>
+          <button onClick={onOpenMap}>Seating plan</button>
           {user ? <>
             <button onClick={onOpenBookings}>My Bookings</button>
             <button onClick={onProfile}>Profile</button>
@@ -227,6 +227,7 @@ export default function UnityLibraryPage({ user, bookingId, navigationStart = "e
         <p className="tagline">RVCE LIBRARY · THIRD & FOURTH FLOORS</p>
         <h1>{bookingId ? "Navigate to your booked seat" : "Virtual Library"}</h1>
         <p>{bookingId ? "Use the floor route preview for directions, or open the Unity player." : "Walk through the generated floor, click a chair, check its live status and reserve it through SeatSpace."}</p>
+        <p>Click inside the player. Use W/S to walk, A/D to strafe and Q/E to turn. Right-drag to look around.</p>
       </section>
       {layoutNotice && <p role="status">{layoutNotice}</p>}
       {bookingId && destinationVerified && <nav className="unity-view-switch" aria-label="Navigation view">

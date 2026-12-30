@@ -74,8 +74,10 @@ export default function AdminLayoutPage({ onHome }) {
   const [newTable, setNewTable] = useState({ label: "", seatCount: 4, x: 0, z: 0, width: 1.2, depth: 0.8, outdoor: false, placed: false });
   const [placingTable, setPlacingTable] = useState(false);
   const [flashId, setFlashId] = useState("");
+  const [paletteGhost, setPaletteGhost] = useState(null);
   const planRef = useRef(null);
   const dragRef = useRef(null);
+  const paletteRef = useRef(null);
 
   useEffect(() => {
     if (!flashId) return undefined;
@@ -166,6 +168,28 @@ export default function AdminLayoutPage({ onHome }) {
   function startNewTable() {
     setSelectedTableId(""); setSelectedSeatId(""); setTableForm(null); setSeatForm(null);
     setPlacingTable(true); setError(""); setNotice("Click an open area on the map to place the new table, then save it.");
+  }
+
+  function dropFurniture(kind, event) {
+    const svg = planRef.current;
+    if (!svg || !snapshot) return;
+    const rect = svg.getBoundingClientRect();
+    if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) return;
+    const point = planPoint(svg, event);
+    if (!point || !insideZone(snapshot.layout, ...point)) { setError("Drop furniture inside a floor area."); return; }
+    const [x, z] = point.map(rounded);
+    if (kind === "table") {
+      startNewTable();
+      setNewTable(current => ({ ...current, x, z, placed: true }));
+      setNotice("Table preview placed. Review its details before saving.");
+    } else {
+      const tables = snapshot.tables.filter(table => table.isActive);
+      if (!tables.length) { setError("Add a table before adding a chair."); return; }
+      const table = tables.reduce((a, b) => Math.hypot(a.position[0]-x,a.position[1]-z) < Math.hypot(b.position[0]-x,b.position[1]-z) ? a : b);
+      setSelectedTableId(table.id); setSelectedSeatId(""); setTableForm(null); setPlacingTable(false);
+      setSeatForm({ number: Math.max(0, ...table.seats.map(s => s.number)) + 1, x, z, rotation: 0, count: 1 });
+      setError(""); setNotice("Chair preview placed. Review the assigned table before saving.");
+    }
   }
 
   function beginDrag(event, kind, item, table) {
@@ -274,6 +298,11 @@ export default function AdminLayoutPage({ onHome }) {
     event.preventDefault();
     if (!selectedTable || !seatForm || !snapshot) return;
     if (!newSeatFits) return setError("Place every new chair inside a floor area before saving.");
+    const first = Number(seatForm.number);
+    const last = first + Number(seatForm.count || 1) - 1;
+    if (last > 100) return setError("Seat numbers cannot exceed 100.");
+    const used = selectedTable.seats.find(s => s.number >= first && s.number <= last);
+    if (used) return setError("Seat S" + used.number + " already exists at this table. Choose a free number.");
     const angle = Number(selectedTable.rotation || 0);
     const seats = Array.from({ length: Number(seatForm.count || 1) }, (_, index) => ({ number: Number(seatForm.number) + index,
       position: { x: Number(seatForm.x) + index * 0.55 * Math.cos(angle),
@@ -382,7 +411,32 @@ export default function AdminLayoutPage({ onHome }) {
             <div className="alp-plan-heading"><div><h2>{snapshot.label}</h2><p>Drag a table or blue chair to preview its position. Save to show the change to students.</p></div><span>{snapshot.tables.filter((table) => table.isActive).length} active tables · {snapshot.tables.reduce((total, table) => total + activeSeatCount(table), 0)} active seats</span></div>
             {floorNumber === 4 && <p className="alp-label-key">Layout codes: U = upper study · O = open area · R = round table · T = side table · P = perimeter seats. These are map identifiers, not verified physical signs.</p>}
             <div className="alp-plan-actions">
-              <button type="button" className="alp-secondary" onClick={startNewTable}>Place new table</button>
+              {["table", "chair"].map(kind => <button key={kind} type="button" className="alp-secondary alp-palette-item"
+                onPointerDown={event => {
+                  if (event.button !== 0) return;
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                  paletteRef.current = { x: event.clientX, y: event.clientY };
+                }}
+                onPointerMove={event => {
+                  if (paletteRef.current) setPaletteGhost({ kind, x: event.clientX, y: event.clientY });
+                }}
+                onPointerCancel={() => { paletteRef.current = null; setPaletteGhost(null); }}
+                onLostPointerCapture={() => { paletteRef.current = null; setPaletteGhost(null); }}
+                onPointerUp={event => {
+                  if (!paletteRef.current) return;
+                  const moved = Math.hypot(event.clientX-paletteRef.current.x,event.clientY-paletteRef.current.y) > 5;
+                  paletteRef.current = null; setPaletteGhost(null);
+                  if (moved) dropFurniture(kind, event);
+                  else if (kind === "table") startNewTable();
+                  else setNotice("Select a table and choose Add seat, or drag the chair onto the plan.");
+                }}
+                onClick={event => {
+                  if (event.detail === 0) {
+                    if (kind === "table") startNewTable();
+                    else setNotice("Select a table and choose Add seat, or drag the chair onto the plan.");
+                  }
+                }}> {kind === "table" ? "▰ Place table" : "● Place chair"} </button>)}
+              {paletteGhost && <span aria-hidden="true" className={`alp-ghost ${paletteGhost.kind}`} style={{left:paletteGhost.x,top:paletteGhost.y}} />}
               {tableDraftChanged && <><span role="status">{tableDraftFits ? "Unsaved table preview" : "Table or chair is outside a floor area"}</span><button type="button" className="alp-primary" disabled={busy || !tableDraftFits} onClick={() => saveTable()}>Save table position</button><button type="button" className="alp-secondary" onClick={() => selectTable(selectedTable)}>Undo preview</button></>}
               {seatDraftChanged && <><span role="status">{seatDraftFits ? "Unsaved seat preview" : "Seat is outside a floor area"}</span><button type="button" className="alp-primary" disabled={busy || !seatDraftFits} onClick={() => saveSeat()}>Save seat position</button><button type="button" className="alp-secondary" onClick={() => selectSeat(selectedSeat, selectedSeat.table)}>Undo preview</button></>}
               {placingTable && <span role="status">Click the floor plan to place a new table.</span>}

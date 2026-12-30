@@ -20,11 +20,31 @@
       #unity-fullscreen { position: absolute; right: 14px; bottom: 14px; z-index: 2; border: 1px solid #ffffff4d; border-radius: 8px; padding: 8px 11px; color: white; background: #111827cc; cursor: pointer; }
       #unity-error { z-index: 4; color: #fee2e2; background: #290d12f2; }
       #unity-error strong { font-size: 20px; }
+      #walk-controls {position:absolute;left:10px;bottom:10px;z-index:2;background:#102820ed;border-radius:12px;padding:10px;color:white;font-size:13px;max-width:calc(100% - 20px)}
+      #walk-controls summary {cursor:pointer;font-weight:600}
+      #walk-controls section {display:grid;grid-template-columns:repeat(3,44px) minmax(64px,100px);gap:4px;margin-top:8px;touch-action:none;user-select:none}
+      #walk-controls button,#walk-controls span {display:grid;place-items:center;background:#254a40;color:white;border:1px solid #ffffff40;border-radius:8px;height:42px;font-size:20px;cursor:pointer}
+      #walk-controls button:active {background:#087759}
+      #walk-controls span {grid-area:1/4/3/5;height:auto;font-size:13px;text-align:center;cursor:grab}
     </style>
+    <script src="/unity-controls.js"></script>
   </head>
   <body>
     <div id="unity-container">
       <canvas id="unity-canvas" width="960" height="600" tabindex="-1"></canvas>
+      <details id="walk-controls" hidden open>
+        <summary>Walk &amp; turn · Hold to move</summary>
+        <section>
+          <button data-key="Q" aria-label="Turn left">↶</button>
+          <button data-key="W" aria-label="Forward">↑</button>
+          <button data-key="E" aria-label="Turn right">↷</button>
+          <button data-key="A" aria-label="Step left">←</button>
+          <button data-key="S" aria-label="Backward">↓</button>
+          <button data-key="D" aria-label="Step right">→</button>
+          <span data-look>Swipe here<br>to look</span>
+        </section>
+        <label style="display:block;margin-top:6px"><input id="walk-keys" type="checkbox" checked> Keyboard shortcuts</label>
+      </details>
       <div id="unity-loading" role="status">
         <strong>Loading SeatSpace Virtual Library</strong>
         <div id="unity-progress-track"><div id="unity-progress"></div></div>
@@ -95,6 +115,7 @@
       window.addEventListener("unhandledrejection", (event) => fail(event.reason));
 
       const config = {
+        devicePixelRatio: 1,
         arguments: [],
         dataUrl: "/unity/Build/unity.data.br",
         frameworkUrl: "/unity/Build/unity.framework.js.br",
@@ -117,14 +138,25 @@
           unityInstance = instance;
           loading.hidden = true;
           fullscreen.hidden = false;
-          fullscreen.addEventListener("click", () => instance.SetFullscreen(1));
+          enableLibraryControls(canvas);
+          fullscreen.addEventListener("click", () => {
+            const container = canvas.parentElement;
+            if (!container.requestFullscreen) return instance.SetFullscreen(1);
+            container.requestFullscreen().then(() => canvas.focus()).catch(() => instance.SetFullscreen(1));
+          });
           parentMessage("ready");
           if (layoutBridgeReady) parentMessage("layout-bridge-ready");
           if (navigationBridgeReady) parentMessage("navigation-bridge-ready");
           canvas.focus();
         }).catch(fail);
       };
-      document.body.appendChild(loader);
+      const probe = document.createElement("canvas").getContext("webgl2");
+      if (!probe) {
+        fail("Unity needs WebGL 2. Open this preview in a browser with graphics acceleration enabled, or use the seating plan.");
+      } else {
+        probe.getExtension("WEBGL_lose_context")?.loseContext();
+        document.body.appendChild(loader);
+      }
     </script>
   </body>
 </html>

@@ -1,3 +1,4 @@
+import { Reminder } from "./BookingInfo";
 import { lazy, Suspense, useEffect, useState } from "react";
 import "./App.css";
 import { apiRequest } from "./api";
@@ -81,8 +82,9 @@ function App() {
     setPage("unity");
   }
 
+  function renderPage() {
   if (page === "navigation-start") return <Suspense fallback={<PageLoading>Loading starting points…</PageLoading>}>
-    <NavigationStartPage bookingId={navigationBooking} onStart={startNavigation} onBack={() => setPage("bookings")} />
+    <NavigationStartPage bookingId={navigationBooking} onUnity={(start) => { setNavigationStart(start); setPage("unity"); }} onBack={() => setPage("bookings")} />
   </Suspense>;
 
   if (page === "map") {
@@ -172,7 +174,7 @@ function App() {
           <div><p className="tagline">YOUR STUDENT HOME</p><h2>Next booking</h2>
             {summary?.error ? <p role="alert">Bookings could not be loaded: {summary.error}</p>
               : !summary ? <p>Loading your bookings…</p>
-                : summary.booking ? <p><strong>{summary.booking.tableId} · {summary.booking.seatId}</strong><br />{new Date(summary.booking.startAt).toLocaleString()} – {new Date(summary.booking.endAt).toLocaleTimeString()}</p>
+                : summary.booking ? <p><strong>{summary.booking.tableLabel || summary.booking.tableId} · {summary.booking.seatLabel || summary.booking.seatId}</strong><br />{new Date(summary.booking.startAt).toLocaleString()} – {new Date(summary.booking.endAt).toLocaleTimeString()}</p>
                   : <p>You have no upcoming reservations.</p>}
           </div>
           <button className="secondary-button" onClick={() => setPage("bookings")}>View bookings</button>
@@ -191,6 +193,12 @@ function App() {
       <footer><strong>SeatSpace</strong><span>Smart library seating management · RVCE Library, floors 3 and 4</span></footer>
     </div>
   );
+}
+
+  return <>
+    {user && page !== "bookings" && <Reminder key={user.id} page={page} onOpen={() => setPage("bookings")} />}
+    {renderPage()}
+  </>;
 }
 
 export default App;

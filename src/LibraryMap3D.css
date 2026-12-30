@@ -56,16 +56,12 @@
 
 .lm3d-stats { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
 
-.chip {
-  padding: 4px 10px;
-  border-radius: 20px;
-  font-size: 12px;
-  font-weight: 700;
-}
-.chip.avail  { background: #14532d; color: #86efac; }
-.chip.booked { background: #f4d36d; color: #483b10; }
-.chip.occupied { background: #7f1d1d; color: #fca5a5; }
-.chip.total  { background: #1e3a5f; color: #93c5fd; }
+.lm3d-stats { align-items:center; column-gap:14px; }
+.lm3d-stats .chip { display:inline-flex; align-items:center; gap:6px; color:#dce6ef; font:500 13px/1.5 Arial,sans-serif; white-space:nowrap; }
+.lm3d-stats .chip:not(.total)::before { content:""; width:8px; height:8px; border-radius:50%; background:#70b5ff; }
+.lm3d-stats .booked::before { background:#f1bc67 !important; }
+.lm3d-stats .occupied::before { background:#ed9099 !important; }
+.lm3d-stats .lm3d-btn { background:#bcebdc; color:#163f37; border:0; }
 
 /* ── Body row ── */
 .lm3d-body {
@@ -178,7 +174,7 @@
 }
 
 @media (max-width: 420px) {
-  .lm3d-stats    { display: none; }
+  .lm3d-stats { margin-left: 0; }
   .lm3d-controls { gap: 6px; }
 }
 
@@ -188,3 +184,28 @@
 .sp3d-table-seat.st-booked { background: #fffbeb; border-color: #ecd786; color: #854d0e; }
 .sp3d-table-seat.st-occupied { background: #fef2f2; border-color: #efb1b1; color: #991b1b; }
 .sp3d-table-seat.st-unavailable { background: #f1f5f9; color: #64748b; }
+.seat-finder { margin:auto; width:min(570px,94vw); max-height:88dvh; box-sizing:border-box; padding:clamp(16px,4vw,28px); border:0; border-radius:18px; background:#fcfcf8; color:#203e38; font:14px/1.45 system-ui,sans-serif; color-scheme:light; }
+.seat-finder[open] { display:flex; flex-direction:column; overflow:auto }
+.seat-finder::backdrop { background:#09182788 }
+.seat-finder header,.finder-meta,.finder-list summary { display:flex; align-items:center; justify-content:space-between; gap:10px }
+.seat-finder h2,.seat-finder p { margin:0 }
+.seat-finder header button { background:#edf2ee; color:inherit; font-size:22px; border:none; border-radius:50%; width:34px; height:34px; cursor:pointer }
+.seat-finder p,.finder-list small,.finder-meta span { color:#536961; font-size:13px }
+.finder-fields { display:grid; grid-template-columns:1fr 1.35fr 1fr; gap:12px; margin:20px 0 14px }
+.finder-fields label { min-width:0; font-size:13px; font-weight:600 }
+.finder-fields select,.finder-fields input { width:100%; box-sizing:border-box; margin-top:5px; height:42px; padding:0 9px; border:1px solid #c9d6ce; background:white; color:inherit; border-radius:9px; font:14px system-ui }
+.finder-meta { padding-bottom:14px }
+.finder-meta input { accent-color:#206750; vertical-align:middle }
+.finder-list { overflow:auto; max-height:43dvh; min-height:90px; border-top:1px solid #dde6df; scrollbar-gutter:stable }
+.finder-list details { border-bottom:1px solid #dde6df }
+.finder-list summary { cursor:pointer; padding:12px 6px; font-weight:600 }
+.finder-list summary span:first-child { flex:1; overflow-wrap:anywhere }
+.finder-list summary span+span { font-weight:500; font-size:13px; white-space:nowrap }
+.finder-list summary::after { content:"+"; font-size:18px }
+.finder-list details[open] summary::after { content:"−" }
+.finder-list small { display:block; font-weight:400 }
+.finder-list details div { display:grid; grid-template-columns:repeat(auto-fit,minmax(100px,1fr)); gap:8px; padding:0 5px 14px }
+.finder-list button { background:#e6f4ed; color:#17533e; border:1px solid #bbdcca; border-radius:9px; padding:8px; font:600 14px/1.5 system-ui; cursor:pointer }
+.finder-list button:hover:enabled { border-color:#17533e }
+.finder-list button:disabled { background:#f0f1ef; color:#505957; border-color:#dfe2dd; cursor:default }
+@media(max-width:510px){.finder-fields{grid-template-columns:1fr 1.3fr}.finder-fields label:last-child{grid-column:1/-1}}

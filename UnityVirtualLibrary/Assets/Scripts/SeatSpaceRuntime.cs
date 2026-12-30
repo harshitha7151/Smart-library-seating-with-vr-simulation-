@@ -491,7 +491,7 @@ public sealed class SeatSpaceRuntime : MonoBehaviour
         GUILayout.Space(8f);
         GUILayout.Label(overviewVisible
             ? "Top-down validation view · click a chair to select"
-            : "W/S forward/back | A/D strafe | hold right mouse to look | click a chair to select", BodyStyle());
+            : "WASD or arrows to move | Q/E to turn | hold right mouse to look | click a chair to select", BodyStyle());
         GUILayout.Label("M toggles top-down view · F1 hides this panel", MutedStyle());
         if (!overviewVisible) GUILayout.Label(simulatedVrVisible ? "Alt to move faster | arrows move simulated devices | colliders keep you inside walkable spaces" : "Left Shift to move faster | colliders keep you inside walkable spaces", MutedStyle());
         GUILayout.Space(10f);
@@ -500,7 +500,7 @@ public sealed class SeatSpaceRuntime : MonoBehaviour
         if (simulatedVrVisible)
         {
             GUILayout.Label("XR Device Simulator controls", MutedStyle());
-            GUILayout.Label("W/S forward/back | A/D strafe | hold right mouse and move mouse to look", MutedStyle());
+            GUILayout.Label("WASD or arrows to move | Q/E to turn | hold right mouse and move mouse to look", MutedStyle());
             GUILayout.Label("Arrow keys move the selected simulated device | Q/E up/down | T/Y select a controller", MutedStyle());
             GUILayout.Label("Hold Left Shift / Space and move mouse to aim | left mouse triggers | Tab cycles devices | H switches hand/controller mode", MutedStyle());
         }
@@ -724,7 +724,7 @@ public sealed class SeatSpaceRuntime : MonoBehaviour
         player.transform.rotation = savedPlayerRotation;
         player.enabled = true;
         hudVisible = hudVisibleBeforeOverview;
-        statusMessage = "Walk mode restored. Use WASD and hold right mouse to look.";
+        statusMessage = "Walk mode restored. Move with arrows or WASD. Turn with Q/E or right-drag.";
     }
 
     private void SetSimulatedVR(bool enabled)
@@ -806,7 +806,7 @@ public sealed class SeatSpaceRuntime : MonoBehaviour
         }
         if (player != null) player.enabled = true;
         simulatedVrVisible = false;
-        statusMessage = "Desktop mode restored. Use WASD and hold right mouse to look.";
+        statusMessage = "Desktop mode restored. Move with arrows or WASD. Turn with Q/E or right-drag.";
     }
 
     private static GUIStyle HeaderStyle()

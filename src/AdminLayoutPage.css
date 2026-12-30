@@ -36,6 +36,10 @@
 .alp-plan.placing { cursor: crosshair; }
 .alp-plan-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .alp-plan-actions span, .alp-placement-warning { color: #8e671f; font-size: 12px; font-weight: 700; }
+.alp-palette-item { touch-action: none; user-select: none; cursor: grab; }
+.alp-ghost { position: fixed; z-index: 9999; pointer-events: none; transform: translate(-50%, -50%); }
+.alp-ghost.table { background: #bb8a56; border: 2px solid #593c25; border-radius: 4px; width: 46px; height: 36px; }
+.alp-ghost.chair { background: #196dc2; border: 2px solid white; border-radius: 50%; width: 18px; height: 18px; }
 .alp-placement-warning { margin: 8px 0 0; }
 .alp-table { cursor: pointer; outline: none; }
 .alp-table text { fill: #152033; font: 700 .24px system-ui, sans-serif; pointer-events: none; }

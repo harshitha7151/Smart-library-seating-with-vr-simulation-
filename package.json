@@ -5,10 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "phone": "node scripts/phone.js",
     "build": "vite build",
     "lint": "oxlint src server scripts vite.config.js",
     "preview": "vite preview",
-    "test": "node --test scripts/export-unity-layout.test.js scripts/unity-layout-bridge.test.js server/assistant-search.test.js server/lifecycle.test.js server/validation.test.js server/google-auth.test.js server/navigation.test.js src/scene3DData.test.js src/booked-route.test.js",
+    "test": "node --test server/admin-login.test.js scripts/export-unity-layout.test.js scripts/unity-layout-bridge.test.js server/assistant-search.test.js server/lifecycle.test.js server/validation.test.js server/google-auth.test.js server/navigation.test.js src/scene3DData.test.js src/booked-route.test.js",
     "test:assistant-db": "node server/assistant-search.integration.js",
     "test:navigation-db": "node server/navigation.integration.js",
     "server": "node server/index.js",
@@ -24,7 +25,8 @@
     "test:layout-db": "node server/layout-admin.integration.js",
     "test:admin-auth-db": "node server/admin-auth.integration.js",
     "db:seed": "node server/seed.js",
-    "unity:export-layout": "node scripts/export-unity-layout.js"
+    "unity:export-layout": "node scripts/export-unity-layout.js",
+    "setup:windows": "node scripts/setup-windows.js"
   },
   "dependencies": {
     "@react-three/drei": "^10.7.9",
@@ -50,6 +52,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.1.2",
     "oxlint": "^1.89.0",
+    "qrcode-terminal": "^0.12.0",
     "vite": "^8.3.5"
   }
 }

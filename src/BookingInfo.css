@@ -1,0 +1,5 @@
+.booking-info { background:#edf5ef; color:#244e40; border-radius:10px; padding:13px; margin:10px 0; font:14px/1.5 system-ui; text-align:left }
+.booking-info p { margin:8px 0; color:inherit }
+.booking-reminder { position:fixed; left:50%; transform:translateX(-50%); bottom:16px; width:max-content; max-width:94vw; box-sizing:border-box; display:flex; align-items:center; gap:12px; border-radius:14px; padding:14px; background:#183f36; color:white; box-shadow:0 5px 25px #0003; z-index:10000; font:14px/1.5 system-ui }
+.booking-reminder button { border:0; border-radius:8px; background:#d5f4df; color:#14392e; font-weight:650; padding:10px; cursor:pointer }
+.booking-reminder button:last-child { background:transparent; color:white; font-size:21px }
