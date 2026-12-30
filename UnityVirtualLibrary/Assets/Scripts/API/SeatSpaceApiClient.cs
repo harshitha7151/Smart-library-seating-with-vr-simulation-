@@ -3,7 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using UnityEngine;
-using UnityEngine.Networking;
+using UnityWebRequest = SeatSpaceWebRequest;
 
 public sealed class SeatSpaceApiClient : MonoBehaviour
 {
@@ -200,8 +200,7 @@ public sealed class SeatSpaceApiClient : MonoBehaviour
         var payload = JsonUtility.ToJson(new SeatSpaceLoginRequest { loginId = loginId.Trim(), password = password });
         using (var request = new UnityWebRequest(ApiRoot + "/auth/login", UnityWebRequest.kHttpVerbPOST))
         {
-            request.uploadHandler = new UploadHandlerRaw(System.Text.Encoding.UTF8.GetBytes(payload));
-            request.downloadHandler = new DownloadHandlerBuffer();
+            request.body = payload;
             request.SetRequestHeader("Content-Type", "application/json");
             request.timeout = 20;
             yield return request.SendWebRequest();
@@ -251,7 +250,6 @@ public sealed class SeatSpaceApiClient : MonoBehaviour
         accountRequestInProgress = true;
         using (var request = new UnityWebRequest(ApiRoot + "/auth/logout", UnityWebRequest.kHttpVerbPOST))
         {
-            request.downloadHandler = new DownloadHandlerBuffer();
             AttachSession(request);
             request.timeout = 15;
             yield return request.SendWebRequest();
@@ -296,7 +294,6 @@ public sealed class SeatSpaceApiClient : MonoBehaviour
         accountRequestInProgress = true;
         using (var request = new UnityWebRequest(ApiRoot + "/bookings/" + Uri.EscapeDataString(bookingId) + "/cancel", "PATCH"))
         {
-            request.downloadHandler = new DownloadHandlerBuffer();
             AttachSession(request);
             request.timeout = 20;
             yield return request.SendWebRequest();
@@ -506,8 +503,7 @@ public sealed class SeatSpaceApiClient : MonoBehaviour
         var payload = "{\"seatId\":\"" + seatId + "\",\"startAt\":\"" + start.ToString("o", CultureInfo.InvariantCulture) + "\",\"endAt\":\"" + end.ToString("o", CultureInfo.InvariantCulture) + "\"}";
         using (var request = new UnityWebRequest(ApiRoot + "/bookings", UnityWebRequest.kHttpVerbPOST))
         {
-            request.uploadHandler = new UploadHandlerRaw(System.Text.Encoding.UTF8.GetBytes(payload));
-            request.downloadHandler = new DownloadHandlerBuffer();
+            request.body = payload;
             request.SetRequestHeader("Content-Type", "application/json");
             AttachSession(request);
             request.timeout = 20;

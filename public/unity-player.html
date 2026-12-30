@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
     <title>SeatSpace Virtual Library</title>
     <style>
       :root { color-scheme: dark; font-family: Inter, system-ui, sans-serif; background: #111820; }
@@ -26,12 +26,28 @@
       #walk-controls button,#walk-controls span {display:grid;place-items:center;background:#254a40;color:white;border:1px solid #ffffff40;border-radius:8px;height:42px;font-size:20px;cursor:pointer}
       #walk-controls button:active {background:#087759}
       #walk-controls span {grid-area:1/4/3/5;height:auto;font-size:13px;text-align:center;cursor:grab}
+      #touch-help { display: none; }
+      #mobile-floors { display: none; }
+      @media (pointer: coarse), (max-width: 700px) {
+        #unity-canvas { width: 100%; height: auto; max-height: 100%; aspect-ratio: 8 / 5; touch-action: none; }
+        #mobile-floors:not([hidden]) { position: absolute; top: 8px; left: 8px; z-index: 2; display: flex; gap: 6px; }
+        #mobile-floors button { min-height: 44px; padding: 8px 14px; border: 1px solid #ffffff65; border-radius: 8px; background: #173b32; color: white; font: inherit; }
+        #walk-controls { bottom: 8px; left: 8px; padding: 8px; }
+        #walk-controls button { height: 46px; }
+        #walk-keys-label { display: none !important; }
+        #touch-help { display: block; margin-top: 6px; max-width: 240px; }
+        #unity-fullscreen { top: 8px; bottom: auto; right: 8px; min-height: 44px; }
+      }
     </style>
     <script src="/unity-controls.js"></script>
   </head>
   <body>
     <div id="unity-container">
       <canvas id="unity-canvas" width="960" height="600" tabindex="-1"></canvas>
+      <nav id="mobile-floors" aria-label="Open library floor" hidden>
+        <button type="button" data-floor="3">3rd floor</button>
+        <button type="button" data-floor="4">4th floor</button>
+      </nav>
       <details id="walk-controls" hidden open>
         <summary>Walk &amp; turn · Hold to move</summary>
         <section>
@@ -43,7 +59,8 @@
           <button data-key="D" aria-label="Step right">→</button>
           <span data-look>Swipe here<br>to look</span>
         </section>
-        <label style="display:block;margin-top:6px"><input id="walk-keys" type="checkbox" checked> Keyboard shortcuts</label>
+        <label id="walk-keys-label" style="display:block;margin-top:6px"><input id="walk-keys" type="checkbox" checked> Keyboard shortcuts</label>
+        <div id="touch-help">Hold an arrow to walk or turn. Swipe the look pad to look around. Tap a chair to select it.</div>
       </details>
       <div id="unity-loading" role="status">
         <strong>Loading SeatSpace Virtual Library</strong>
@@ -116,6 +133,7 @@
 
       const config = {
         devicePixelRatio: 1,
+        matchWebGLToCanvasSize: !(window.matchMedia?.("(pointer: coarse)")?.matches || window.innerWidth <= 700),
         arguments: [],
         dataUrl: "/unity/Build/unity.data.br",
         frameworkUrl: "/unity/Build/unity.framework.js.br",
@@ -139,6 +157,13 @@
           loading.hidden = true;
           fullscreen.hidden = false;
           enableLibraryControls(canvas);
+          const floorControls = document.querySelector("#mobile-floors");
+          floorControls.hidden = false;
+          floorControls.addEventListener("click", (event) => {
+            const floor = Number(event.target.closest("[data-floor]")?.dataset.floor);
+            if (floor === 3 || floor === 4)
+              instance.SendMessage("SeatSpace Virtual Library", "SetFloor", floor);
+          });
           fullscreen.addEventListener("click", () => {
             const container = canvas.parentElement;
             if (!container.requestFullscreen) return instance.SetFullscreen(1);

@@ -17,3 +17,6 @@
 .unity-primary{border:0;border-radius:9px;background:#2148c0;color:#fff;font-weight:700;padding:12px 17px;cursor:pointer}
 .unity-fallback-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}.unity-fallback-actions button:not(.unity-primary){border:1px solid #cfd6e2;border-radius:9px;background:#fff;color:#26324a;padding:12px 17px;cursor:pointer}
 @media(max-width:700px){.unity-page-header{align-items:flex-start;flex-direction:column}.unity-page-actions{justify-content:flex-start}.unity-player-frame{height:70vh;min-height:380px}}
+@media(max-width:700px){.unity-player-frame{height:75svh;min-height:480px;max-height:800px}.unity-page{padding-inline:12px}}
+.unity-mobile-help{display:none}
+@media(pointer:coarse),(max-width:700px){.unity-desktop-help{display:none}.unity-mobile-help{display:block}}

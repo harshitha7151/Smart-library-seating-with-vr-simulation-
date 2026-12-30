@@ -15,12 +15,14 @@ import { isAdministrator, verifyGoogleCredential } from "./google-auth.js";
 import { navigationStarts, routePlanner } from "./navigation.js";
 import { registerAssistant } from "./assistant.js";
 import { findNavigationBooking } from "./navigation-booking.js";
+import { lanOnly, localWebOrigins } from "../shared/lan-access.js";
 
 const app = express();
 const sessionCookie = "seatspace_session";
 const configuredClientOrigin = process.env.CLIENT_ORIGIN || "http://localhost:5173";
 const allowedOrigins = new Set([configuredClientOrigin]);
 if (process.env.NODE_ENV !== "production") {
+  for (const origin of localWebOrigins()) allowedOrigins.add(origin);
   for (const port of [5173, 5180, 5181, 5182]) {
     allowedOrigins.add(`http://localhost:${port}`);
     allowedOrigins.add(`http://127.0.0.1:${port}`);
@@ -35,6 +37,7 @@ const cookieOptions = {
 };
 
 app.disable("x-powered-by");
+if (process.env.NODE_ENV !== "production") app.use(lanOnly);
 app.use(helmet());
 app.use(cors({
   origin(origin, callback) {

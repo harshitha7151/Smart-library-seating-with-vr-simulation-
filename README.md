@@ -20,6 +20,14 @@ PostgreSQL is the source of truth for accounts, floor metadata, tables, seats, b
 
 Student registration asks for a USN and an RVCE email. USNs are format-checked and unique, but neither a USN format nor an email domain verifies current enrollment. Students can sign in using either their USN or email plus password. The existing Unity client can continue sending its original email-based login request. Administrator access is controlled by the server-side `ADMIN_EMAILS` allowlist.
 
+## Private Wi-Fi access
+
+Run `start_seatspace.bat` on Windows and keep the laptop and phone on the same private Wi-Fi. Open `http://<laptop-wifi-ip>:5181/` on the phone. Find the address using `ipconfig` under Wi-Fi. The frontend proxies `/api` to the backend on port 4000; Unity uses the page origin too. No router port forwarding is needed.
+
+The development servers accept requests from loopback and the detected private physical network subnets. If Windows Firewall prompts for Node.js, allow **Private networks** only. Keep public networks unchecked. The HTTP connection is suitable only for a trusted local network; credentials are not encrypted in transit. Google sign-in may be unavailable on a plain LAN IP because Google requires a secure authorized origin. Use the existing password sign-in where available. Unity WebGL on mobile depends on browser graphics and memory; the 2D map and route preview remain available.
+
+In the Unity player, expand **Walk & turn** for touch arrows and the swipe-to-look pad, tap a chair to select it, and use **Fullscreen** for more room.
+
 ## Administrator and Google sign-in
 
 Run `npm run admin:setup -- librarian@rvce.edu.in` in an interactive terminal after adding that email to `ADMIN_EMAILS` in the private `.env` file. Enter and confirm a password of at least 12 characters when prompted. The command refuses to overwrite an existing account. Use **Administrator sign in** on the website. Administrators use email and password, and students cannot self-register the allowlisted address.

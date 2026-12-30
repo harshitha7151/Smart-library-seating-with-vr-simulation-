@@ -21,6 +21,19 @@ public static class SeatSpaceBuildTools
         Build(BuildTarget.WebGL, Path.Combine(RepositoryRoot, "tmp", "UnityWebGLStaging"));
     }
 
+    [MenuItem("SeatSpace/Build LAN WebGL to new staging folder")]
+    public static void BuildLanWebGL()
+    {
+        var root = RepositoryRoot;
+        var drive = new DriveInfo(Path.GetPathRoot(root));
+        if (drive.AvailableFreeSpace < 5L * 1024 * 1024 * 1024)
+            throw new System.InvalidOperationException("At least 5 GiB free is required for a staged LAN build.");
+        var output = Path.Combine(root, "tmp", "UnityWebGLLan-" + System.DateTime.UtcNow.ToString("yyyyMMdd-HHmmss"));
+        if (Directory.Exists(output)) throw new System.InvalidOperationException("Staging folder already exists.");
+        Debug.Log("SeatSpace LAN staging output: " + output);
+        Build(BuildTarget.WebGL, output);
+    }
+
     [MenuItem("SeatSpace/Build navigation WebGL staging")]
     public static void BuildNavigationWebGL()
     {

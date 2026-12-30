@@ -2,6 +2,7 @@
 function enableLibraryControls(canvas) {
   const panel = document.getElementById("walk-controls");
   panel.hidden = false;
+  if (window.matchMedia?.("(pointer: coarse)")?.matches || window.innerWidth <= 700) panel.open = false;
   const shortcuts = document.getElementById("walk-keys");
   shortcuts.addEventListener("change", () => {
     for (const id of [...held.keys()]) if (typeof id === "string") release(id);

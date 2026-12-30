@@ -227,7 +227,8 @@ export default function UnityLibraryPage({ user, bookingId, navigationStart = "e
         <p className="tagline">RVCE LIBRARY · THIRD & FOURTH FLOORS</p>
         <h1>{bookingId ? "Navigate to your booked seat" : "Virtual Library"}</h1>
         <p>{bookingId ? "Use the floor route preview for directions, or open the Unity player." : "Walk through the generated floor, click a chair, check its live status and reserve it through SeatSpace."}</p>
-        <p>Click inside the player. Use W/S to walk, A/D to strafe and Q/E to turn. Right-drag to look around.</p>
+        <p className="unity-desktop-help">Click inside the player. Use W/S to walk, A/D to strafe and Q/E to turn. Right-drag to look around.</p>
+        <p className="unity-mobile-help">On your phone, open Walk &amp; turn for touch arrows and the look pad. Tap a chair to select it. Use Fullscreen and rotate your phone for a larger view.</p>
       </section>
       {layoutNotice && <p role="status">{layoutNotice}</p>}
       {bookingId && destinationVerified && <nav className="unity-view-switch" aria-label="Navigation view">

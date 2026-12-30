@@ -60,7 +60,7 @@ function Start-IfMissing($label, $port, $url, $entry, $extraArgs, $capabilityUrl
 }
 
 Start-IfMissing 'backend' $apiPort "http://127.0.0.1:$apiPort/api/health" 'server\index.js' @() "http://127.0.0.1:$apiPort/api/floors/4/layout"
-Start-IfMissing 'frontend' $webPort "http://127.0.0.1:$webPort/" 'node_modules\vite\bin\vite.js' @('--host','127.0.0.1','--port',"$webPort",'--strictPort')
+Start-IfMissing 'frontend' $webPort "http://127.0.0.1:$webPort/" 'node_modules\vite\bin\vite.js' @('--host','0.0.0.0','--port',"$webPort",'--strictPort')
 if ($started.Count -gt 0) { Save-ProcessManifest }
 Write-Host 'SeatSpace is available at http://127.0.0.1:5181/'
 Write-Host 'Backend health: http://127.0.0.1:4000/api/health'
