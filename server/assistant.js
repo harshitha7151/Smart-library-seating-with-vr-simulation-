@@ -1,8 +1,12 @@
+import { qualifyTables, seatSearchSql } from "./assistant-search.js";
+import { requestedClockRange, matchesClock } from "../shared/assistant-time.js";
+
 // Deterministic intent extraction. Every mutation is a proposal for existing APIs.
 export function parseIntent(text) {
   const q = text.toLowerCase().trim();
-  const floorMatch = q.match(/\b(?:floor\s*([34])|([34])(?:rd|th)?\s*floor|third\s*floor|fourth\s*floor)\b/);
-  const floor = floorMatch ? Number(floorMatch[1] || floorMatch[2] || (floorMatch[0].includes("third") ? 3 : 4)) : null;
+  const floorMatch = q.match(/\b(?:floor\s*(\d+)|((?:\d+))(?:st|nd|rd|th)?\s*floor|(first|second|third|fourth|fifth)\s*floor)\b/);
+  const floorWords = { first: 1, second: 2, third: 3, fourth: 4, fifth: 5 };
+  const floor = floorMatch ? Number(floorMatch[1] || floorMatch[2]) || floorWords[floorMatch[3]] : null;
   const tables = [...q.matchAll(/\bt(\d+)\b/g)].map((m) => `T${m[1]}`);
   const seat = q.match(/\b(?:seat\s*|s)(\d+)\b/);
   const count = q.match(/\b(?:add)\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+seats?\b/);
@@ -17,7 +21,14 @@ export function parseIntent(text) {
   else if (/\b(find|show|available|seat|seats|table|tables)\b/.test(q)) intent = "search";
   const preference = /\b(monitor|screen)\b/.test(q) ? "screen" : /\b(away from|far from) (?:the )?entrance\b/.test(q) ? "away-entrance"
     : /\b(near|by|close to) (?:the )?entrance\b/.test(q) ? "entrance" : /\bwindow|charging|socket\b/.test(q) ? "unrecorded" : null;
-  return { intent, floor, tables, seat: seat ? Number(seat[1]) : null, count: count ? Number(count[1]) || words[count[1]] : null, preference,
+  const requested = q.match(/\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:(?:available|consecutive|adjacent|sequential)\s+)*(?:seats?|places?|people|persons?)\b/)
+    || q.match(/\btable\s+(?:for|of)\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/);
+  const quantities = { ...words, eleven: 11, twelve: 12 };
+  const requestedSeats = requested ? (/^\d+$/.test(requested[1]) ? Number(requested[1]) : quantities[requested[1]]) : null;
+  const consecutive = /\b(consecutive|adjacent|sequential)\b/.test(q);
+  return { intent, floor, tables, seat: seat ? Number(seat[1]) : null, count: count ? Number(count[1]) || words[count[1]] : null,
+    requestedSeats, consecutive, together: consecutive || /\b(together|same table|one table|single table)\b/.test(q) || requestedSeats > 1,
+    maximum: /\b(maximum|most|largest number)\b/.test(q), preference,
     operation: /\badd\b/.test(q) ? "add" : /\b(move)\b/.test(q) ? "move" : /\b(deactivate|remove)\b/.test(q) ? "deactivate" : null };
 }
 
@@ -28,6 +39,7 @@ export function registerAssistant(app, { pool, requireUser, requireAdministrator
     const parsed = parseIntent(text);
     const { intent, floor, tables, seat, preference } = parsed;
     const clarify = (message) => res.json({ kind: "clarify", message });
+    if (floor !== null && ![3, 4].includes(floor)) return clarify("SeatSpace currently supports floors 3 and 4.");
     if (intent === "admin") {
       if (!req.user.isAdmin) return res.status(403).json({ error: "Only administrators can request layout changes." });
       return res.json({ kind: "admin", parsed, message: "Review the proposed change in the admin assistant." });
@@ -41,10 +53,35 @@ export function registerAssistant(app, { pool, requireUser, requireAdministrator
     }
     if (intent === "unknown") return clarify("Try asking for available seats, a table, your booking, or directions to your booked seat.");
     if (preference === "unrecorded") return clarify("Window and charging-point locations are not recorded in this layout. Choose a floor or another preference.");
+    if (["search", "book"].includes(intent) && (!req.body.startAt || !req.body.endAt))
+      return clarify("Choose the start and end time before searching or booking.");
     const start = new Date(req.body.startAt || Date.now() + 15 * 60000);
     const end = new Date(req.body.endAt || start.getTime() + 3600000);
     if (!Number.isFinite(+start) || !Number.isFinite(+end) || end <= start || end-start > 4*3600000 || start < Date.now()-60000 || start > Date.now()+30*86400000)
       return clarify("Choose a valid future time range of up to four hours.");
+    const clockRange = requestedClockRange(text);
+    if (clockRange && (clockRange.invalid || (clockRange.start && (!req.body.timeZone
+      || !matchesClock(start, clockRange.start, req.body.timeZone)
+      || (clockRange.end && !matchesClock(end, clockRange.end, req.body.timeZone))))
+      || (clockRange.durationMinutes && end - start !== clockRange.durationMinutes * 60_000)))
+      return clarify("Confirm both times in the time fields using your local time zone.");
+    if (intent === "search") {
+      if (parsed.requestedSeats !== null && (parsed.requestedSeats < 1 || parsed.requestedSeats > 100))
+        return clarify("Request between 1 and 100 seats.");
+      const count = parsed.requestedSeats || 1;
+      const includeAreas = count === 1 && !parsed.maximum && !/\btables?\b/i.test(text) && !parsed.consecutive;
+      const params = [start, end, floor, tables.length ? tables : null, count, includeAreas];
+      const result = await pool.query(seatSearchSql, params);
+      const matches = qualifyTables(result.rows, { count, consecutive: parsed.consecutive, preference });
+      if (matches.length) return res.json({ kind: "table-search", tables: parsed.maximum ? matches.slice(0, 1) : matches.slice(0, 20),
+        startAt: start.toISOString(), endAt: end.toISOString(), requestedSeats: count,
+        message: parsed.consecutive ? "Tables with consecutive available seat numbers for this interval." : "Matching tables for this time range." });
+      const alternatives = await pool.query(seatSearchSql, [start, end, floor, tables.length ? tables : null, 1, includeAreas]);
+      const closest = qualifyTables(alternatives.rows, { count: 1, consecutive: false, preference }).slice(0, 5);
+      return res.json({ kind: "table-search", tables: [], alternatives: closest, requestedSeats: count,
+        startAt: start.toISOString(), endAt: end.toISOString(),
+        message: `No single table currently has ${count} available ${parsed.consecutive ? "consecutive " : ""}seats${parsed.consecutive ? "" : " together"}.` });
+    }
     const result = await pool.query(`SELECT t.id AS "tableId",t.label,t.floor_number AS "floorNumber",t.position AS "tablePosition",
       s.id AS "seatId",s.seat_number AS number,s.position,f.layout->'entrance' AS entrance,f.layout->'furniture' AS furniture,
       NOT EXISTS(SELECT 1 FROM bookings b WHERE b.seat_id=s.id AND b.status='confirmed' AND b.start_at<$2 AND b.end_at>$1)

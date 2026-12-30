@@ -25,6 +25,16 @@ if (-not $pg) { throw 'PostgreSQL is not running. Start the existing PostgreSQL 
 
 New-Item -ItemType Directory -Path $logDir -Force | Out-Null
 $started = @()
+$retained = @()
+if (Test-Path -LiteralPath $manifestPath) {
+  $prior = ConvertFrom-Json -InputObject (Get-Content -LiteralPath $manifestPath -Raw)
+  if ($prior) { $retained = @($prior) }
+}
+function Save-ProcessManifest {
+  $labels = @($script:started | ForEach-Object { $_.label })
+  $records = @($script:retained | Where-Object { $_.label -notin $labels }) + @($script:started)
+  ConvertTo-Json -InputObject $records -Depth 4 | Set-Content -LiteralPath $manifestPath -Encoding UTF8
+}
 function Test-Http($url) {
   try { $r = Invoke-WebRequest -Uri $url -TimeoutSec 3 -UseBasicParsing; return [int]$r.StatusCode -eq 200 }
   catch { return $false }
@@ -42,7 +52,7 @@ function Start-IfMissing($label, $port, $url, $entry, $extraArgs, $capabilityUrl
   Start-Sleep -Seconds 2
   if ($process.HasExited) { throw "$label stopped during startup. See $err" }
   $script:started += [pscustomobject]@{ label=$label; processId=$process.Id; executable=$nodePath; startUtc=$process.StartTime.ToUniversalTime().ToString('o') }
-  $script:started | ConvertTo-Json | Set-Content -LiteralPath $manifestPath -Encoding UTF8
+  Save-ProcessManifest
   Write-Host "$label started (PID $($process.Id)); checking $url ..."
   for ($i=0; $i -lt 20; $i++) { if (Test-Http $url) { Write-Host "$label is ready at $url"; return }; Start-Sleep -Seconds 1 }
   $tail = if (Test-Path $err) { (Get-Content -LiteralPath $err -Tail 12) -join "`n" } else { 'No error log was written.' }
@@ -51,7 +61,7 @@ function Start-IfMissing($label, $port, $url, $entry, $extraArgs, $capabilityUrl
 
 Start-IfMissing 'backend' $apiPort "http://127.0.0.1:$apiPort/api/health" 'server\index.js' @() "http://127.0.0.1:$apiPort/api/floors/4/layout"
 Start-IfMissing 'frontend' $webPort "http://127.0.0.1:$webPort/" 'node_modules\vite\bin\vite.js' @('--host','127.0.0.1','--port',"$webPort",'--strictPort')
-if ($started.Count -gt 0) { $started | ConvertTo-Json | Set-Content -LiteralPath $manifestPath -Encoding UTF8 }
+if ($started.Count -gt 0) { Save-ProcessManifest }
 Write-Host 'SeatSpace is available at http://127.0.0.1:5181/'
 Write-Host 'Backend health: http://127.0.0.1:4000/api/health'
 Write-Host 'MongoDB is optional for audit events; PostgreSQL is required for bookings.'

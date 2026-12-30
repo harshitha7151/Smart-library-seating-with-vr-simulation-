@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiRequest } from "./api";
 import GoogleSignIn from "./GoogleSignIn";
+import { notifyBookingChanged } from "./booking-events";
 import "./AccountPages.css";
 
 function AccountFrame({ title, onHome, children }) {
@@ -110,7 +111,7 @@ export function AdminAuthPage({ onHome, onSignedIn }) {
   </AccountFrame>;
 }
 
-export function BookingPage({ onHome, onNavigate }) {
+export function BookingPage({ onHome, onNavigate, onBookingCancelled }) {
   const [bookings, setBookings] = useState([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -145,8 +146,14 @@ export function BookingPage({ onHome, onNavigate }) {
   async function bookingAction(id, action) {
     setActionId(id); setError("");
     try {
-      if (action === "cancel") await apiRequest(`/api/bookings/${id}/cancel`, { method: "PATCH" });
-      else await apiRequest(`/api/bookings/${id}/${action}`, { method: "POST" });
+      if (action === "cancel") {
+        await apiRequest(`/api/bookings/${id}/cancel`, { method: "PATCH" });
+        onBookingCancelled?.(id);
+        notifyBookingChanged();
+      } else {
+        await apiRequest(`/api/bookings/${id}/${action}`, { method: "POST" });
+        notifyBookingChanged();
+      }
       await reload();
     }
     catch (requestError) { setError(requestError.message); }

@@ -184,8 +184,9 @@ public sealed class SeatSpaceBooking
 public sealed class SeatNavigationRoute
 {
     public int floorNumber;
-    public string layoutVersion, tableId, tableLabel, seatId, startLabel;
-    public NavigationPoint destination;
+    public string bookingId, layoutVersion, tableId, tableLabel, seatId, startLabel;
+    public int seatNumber;
+    public NavigationPoint start, destination;
     public NavigationPoint[] points;
     public NavigationStep[] steps;
 }

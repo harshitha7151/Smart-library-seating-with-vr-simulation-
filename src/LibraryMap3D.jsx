@@ -94,7 +94,7 @@ function CameraFit({ view, cameraPosition, target, controlsRef, fitBounds }) {
   return null;
 }
 
-export default function LibraryMap3D({ isAuthenticated = false, onRequireLogin, initialSelectedSeat, onClearPendingSeat, onOpenBookings }) {
+export default function LibraryMap3D({ isAuthenticated = false, onRequireLogin, initialSelectedSeat, onClearPendingSeat, onOpenBookings, onBooked }) {
   const [activeFloorNumber, setActiveFloorNumber] = useState(3);
   const [floorData, setFloorData] = useState(floor3);
   const floor = floorData.label;
@@ -271,10 +271,11 @@ export default function LibraryMap3D({ isAuthenticated = false, onRequireLogin, 
       // than waiting up to 30 seconds for the next auto-refresh.
       const { startAt: rangeStart, endAt: rangeEnd } = availabilityRange.current;
       refreshAvailability(rangeStart, rangeEnd);
+      onBooked?.(result.booking);
     } catch (error) {
       setBookingError(error.message);
     }
-  }, [activeFloorNumber, isAuthenticated, onRequireLogin, refreshAvailability]);
+  }, [activeFloorNumber, isAuthenticated, onRequireLogin, refreshAvailability, onBooked]);
 
   // ── Seat stats ────────────────────────────────────────────────────────────
   const vals = Object.values(seatState);

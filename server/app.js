@@ -14,6 +14,7 @@ import { registerLayoutAdminRoutes } from "./layout-admin.js";
 import { isAdministrator, verifyGoogleCredential } from "./google-auth.js";
 import { navigationStarts, planRoute } from "./navigation.js";
 import { registerAssistant } from "./assistant.js";
+import { findNavigationBooking } from "./navigation-booking.js";
 
 const app = express();
 const sessionCookie = "seatspace_session";
@@ -499,13 +500,15 @@ app.post("/api/bookings", requireUser, async (req, res) => {
 app.get("/api/navigation/bookings/:id", requireUser, async (req, res) => {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(req.params.id))
     return res.status(400).json({ error: "Invalid booking ID." });
-  const booking = await pool.query(`SELECT b.seat_id,t.floor_number FROM bookings b
-    JOIN seats s ON s.id=b.seat_id JOIN library_tables t ON t.id=s.table_id
-    WHERE b.id=$1 AND b.user_id=$2 AND b.status='confirmed' AND b.end_at>now() AND s.is_active AND t.is_active`, [req.params.id, req.user.id]);
-  if (!booking.rowCount) return res.status(404).json({ error: "No active booking was found for this account." });
-  const floor = Number(booking.rows[0].floor_number);
+  const booking = await findNavigationBooking(pool, req.params.id, req.user.id);
+  if (!booking) return res.status(404).json({ error: "No active booking was found for this account." });
+  const floor = Number(booking.floor_number);
   if (req.query.startFloor && Number(req.query.startFloor) !== floor)
     return res.status(422).json({ error: "No verified connection between floors is recorded. Start at the destination floor's entrance." });
+  const destination = { bookingId: booking.bookingId, seatId: booking.seat_id,
+    tableId: booking.tableId, tableLabel: booking.tableLabel, seatNumber: booking.seatNumber,
+    position: booking.position, floorNumber: floor };
+  if (req.query.destinationOnly === "1") return res.json(destination);
   const snapshot = await pool.query(`SELECT f.layout,f.layout_version,
     COALESCE((SELECT jsonb_agg(jsonb_build_object('id',t.id,'label',t.label,'position',t.position,'dimensions',t.dimensions,'rotation',t.rotation,
       'seats',COALESCE((SELECT jsonb_agg(jsonb_build_object('id',s.id,'position',s.position)) FROM seats s WHERE s.table_id=t.id AND s.is_active),'[]'::jsonb)))
@@ -514,12 +517,19 @@ app.get("/api/navigation/bookings/:id", requireUser, async (req, res) => {
   if (!snapshot.rowCount) return res.status(404).json({ error: "Floor layout not found." });
   const row = snapshot.rows[0];
   const starts = navigationStarts(row.layout, row.tables);
-  if (req.query.listStarts === "1") return res.json({ floorNumber: floor, layoutVersion: String(row.layout_version), starts });
-  const start = starts.find((item) => item.id === (req.query.start || "entrance"));
+  if (req.query.listStarts === "1") return res.json({ ...destination, layoutVersion: String(row.layout_version), starts });
+  let start = starts.find((item) => item.id === (req.query.start || "entrance"));
+  if (req.query.x !== undefined || req.query.z !== undefined) {
+    const x = Number(req.query.x), z = Number(req.query.z);
+    if (req.query.startFloor === undefined || Number(req.query.startFloor) !== floor || !Number.isFinite(x) || !Number.isFinite(z)
+      || Math.abs(x) > 1000 || Math.abs(z) > 1000)
+      return res.status(422).json({ error: "Choose a valid position on the destination floor." });
+    start = { id: "current", label: "Current virtual position", position: { x, z } };
+  }
   if (!start) return res.status(422).json({ error: "Choose a current mapped starting point." });
-  const route = planRoute(row.layout, row.tables, booking.rows[0].seat_id, start.id === "entrance" ? null : start.position);
+  const route = planRoute(row.layout, row.tables, booking.seat_id, start.id === "entrance" ? null : start.position);
   if (!route) return res.status(422).json({ error: "No clear route can be calculated from this starting point. Choose another mapped point or ask library staff." });
-  res.json({ ...route, floorNumber: floor, layoutVersion: String(row.layout_version), startLabel: start.label });
+  res.json({ ...route, ...destination, destination: route.destination, layoutVersion: String(row.layout_version), startLabel: start.label });
 });
 
 app.get("/api/bookings/mine", requireUser, async (req, res) => {

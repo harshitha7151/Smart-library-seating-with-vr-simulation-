@@ -113,7 +113,8 @@ export function planRoute(layout, tables, seatId, startPosition = null) {
     }
     return true;
   };
-  const starts = near(entrance, 1.25).filter((id) => noBarrier(entrance, point(id))).slice(0, 1);
+  const starts = near(entrance, 1.25).filter((id) => startPosition
+    ? clearSegment(entrance, point(id), walkable) : noBarrier(entrance, point(id))).slice(0, 1);
   const goals = near(destination, 1.15).filter((id) => {
     const p = point(id);
     const outward = (p.x-destination.x)*(destination.x-targetTable.position[0]) + (p.z-destination.z)*(destination.z-targetTable.position[1]);
@@ -149,6 +150,7 @@ export function planRoute(layout, tables, seatId, startPosition = null) {
     while (j > i + 1 && !clearSegment(raw[i], raw[j], walkable)) j--;
     points.push(raw[j]); i = j;
   }
+  if (startPosition && distance(startPosition, points[0]) > 0.001) points.unshift(startPosition);
   const steps = [];
   for (let i = 1; i < points.length; i++) {
     let instruction = i === 1 ? "Follow the route line" : "Continue straight";

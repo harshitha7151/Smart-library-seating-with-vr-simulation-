@@ -24,7 +24,12 @@ public static class SeatSpaceBuildTools
     [MenuItem("SeatSpace/Build navigation WebGL staging")]
     public static void BuildNavigationWebGL()
     {
-        var output = Path.Combine(RepositoryRoot, "tmp", "UnityWebGLNavigationStaging");
+        var tempRoot = Path.GetFullPath(Path.Combine(RepositoryRoot, "tmp"));
+        var output = System.Environment.GetEnvironmentVariable("SEATSPACE_NAVIGATION_OUTPUT")
+            ?? Path.Combine(tempRoot, "UnityWebGLNavigationStaging");
+        output = Path.GetFullPath(output);
+        if (!output.StartsWith(tempRoot + Path.DirectorySeparatorChar, System.StringComparison.OrdinalIgnoreCase))
+            throw new System.InvalidOperationException("Navigation staging must be inside the repository tmp folder.");
         if (Directory.Exists(output) && Directory.GetFileSystemEntries(output).Length != 0)
             throw new System.InvalidOperationException("Navigation staging already exists. Preserve it and choose a new output path before building.");
         Build(BuildTarget.WebGL, output);

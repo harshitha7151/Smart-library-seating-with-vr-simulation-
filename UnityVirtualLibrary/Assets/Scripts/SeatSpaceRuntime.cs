@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+#if UNITY_WEBGL && !UNITY_EDITOR
+using System.Runtime.InteropServices;
+#endif
 using UnityEngine;
 using UnityEngine.XR.Interaction.Toolkit;
 using UnityEngine.XR.Interaction.Toolkit.Inputs;
@@ -49,8 +52,62 @@ public sealed class SeatSpaceRuntime : MonoBehaviour
     private int navigationStep;
     private bool navigationStarted;
     private bool navigationTurnApplied;
+    private bool placeAtRouteStart;
     private string currentLayoutVersion;
     private const float PanelWidth = 360f;
+#if UNITY_WEBGL && !UNITY_EDITOR
+    [DllImport("__Internal")]
+    private static extern void SeatSpaceAnnounceLayoutBridge();
+    [DllImport("__Internal")]
+    private static extern void SeatSpaceAnnounceNavigationBridge();
+    [DllImport("__Internal")]
+    private static extern void SeatSpaceNavigationStatus(string bookingId, string status, string message);
+
+    private void Start() { SeatSpaceAnnounceLayoutBridge(); SeatSpaceAnnounceNavigationBridge(); }
+#endif
+
+    [Serializable]
+    private sealed class HostNavigationRequest { public string bookingId, start; }
+
+    // The host sends only a booking reference. The API resolves the owned destination.
+    public void ReceiveNavigationFromHost(string json)
+    {
+        HostNavigationRequest request;
+        try { request = JsonUtility.FromJson<HostNavigationRequest>(json); }
+        catch (Exception) { return; }
+        if (request == null || !Guid.TryParse(request.bookingId, out _) || string.IsNullOrWhiteSpace(request.start) || request.start.Length > 200) return;
+        var sameRequest = navigationBookingId == request.bookingId && navigationStart == request.start;
+        navigationBookingId = request.bookingId;
+        ReportNavigation("received", "Booking reference received from the website.");
+        if (sameRequest) return;
+        api.InvalidateRouteRequests();
+        ClearRouteVisual();
+        navigationRoute = null;
+        navigationStarted = false;
+        navigationStart = request.start;
+        placeAtRouteStart = true;
+        api.LoadRoute(navigationBookingId, navigationStart);
+    }
+
+    private void ReportNavigation(string status, string message)
+    {
+        statusMessage = message;
+#if UNITY_WEBGL && !UNITY_EDITOR
+        SeatSpaceNavigationStatus(navigationBookingId ?? "", status, message);
+#endif
+    }
+
+    private static string NavigationTableLabel(SeatNavigationRoute route)
+    {
+        return string.IsNullOrWhiteSpace(route.tableLabel) ? route.tableId : route.tableLabel;
+    }
+
+    // Called by the website iframe after an administrator changes a floor.
+    public void RefreshLayoutFromHost(string floor)
+    {
+        if (api != null && int.TryParse(floor, out var number) && number == api.FloorNumber)
+            api.LoadLayout();
+    }
     private static readonly int[] BookingDurationsMinutes = { 30, 60, 120, 180, 240 };
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -73,6 +130,24 @@ public sealed class SeatSpaceRuntime : MonoBehaviour
         api.LayoutLoaded += OnLayoutLoaded;
         api.AvailabilityLoaded += OnAvailabilityLoaded;
         api.RouteLoaded += OnRouteLoaded;
+        api.RouteFailed += message =>
+        {
+            ClearRouteVisual();
+            navigationRoute = null;
+            navigationStarted = false;
+            ReportNavigation("error", message);
+        };
+        api.BookingCompleted += booking =>
+        {
+            navigationBookingId = booking.id;
+            navigationStart = "current";
+            placeAtRouteStart = false;
+            ClearRouteVisual();
+            var root = simulatedVrVisible && xrRig != null ? xrRig.transform : player.transform;
+            ReportNavigation("loading", "Checking the route to your confirmed seat…");
+            api.LoadRouteFromPosition(booking.id, activeFloorNumber, root.position);
+        };
+        api.BookingsLoaded += VerifyNavigationBooking;
         api.LayoutConnectionLost += () =>
         {
             if (navigationRoute == null) return;
@@ -95,8 +170,9 @@ public sealed class SeatSpaceRuntime : MonoBehaviour
                     navigationStart = Uri.UnescapeDataString(part.Substring("start=".Length));
             }
         }
-        if (!string.IsNullOrEmpty(navigationBookingId)) api.LoadRoute(navigationBookingId, navigationStart);
+        if (!string.IsNullOrEmpty(navigationBookingId)) { placeAtRouteStart = true; api.LoadRoute(navigationBookingId, navigationStart); }
         InvokeRepeating(nameof(RefreshSeats), 30f, 30f);
+        InvokeRepeating(nameof(RefreshNavigationBooking), 30f, 30f);
         bookingStartInput = DateTime.Now.AddMinutes(15).ToString("yyyy-MM-dd HH:mm");
     }
 
@@ -161,12 +237,12 @@ public sealed class SeatSpaceRuntime : MonoBehaviour
         RefreshSeats();
         if (navigationRoute != null && navigationRoute.floorNumber == document.floorNumber)
         {
-            if (navigationRoute.layoutVersion == currentLayoutVersion) { if (navigationStarted) DrawRoute(); }
+            if (navigationRoute.layoutVersion == currentLayoutVersion) ActivateNavigationRoute();
             else
             {
                 ClearRouteVisual();
                 navigationRoute = null;
-                if (!string.IsNullOrEmpty(navigationBookingId)) api.LoadRoute(navigationBookingId, navigationStart);
+                if (!string.IsNullOrEmpty(navigationBookingId)) ReloadNavigationRoute();
             }
         }
         else if (previousVersion != null) ClearRouteVisual();
@@ -174,15 +250,63 @@ public sealed class SeatSpaceRuntime : MonoBehaviour
 
     private void OnRouteLoaded(SeatNavigationRoute route)
     {
+        if (route.bookingId != navigationBookingId) return;
         navigationRoute = route;
         navigationStep = 0;
         navigationStarted = false;
         navigationTurnApplied = false;
         ClearRouteVisual();
         if (api.FloorNumber != route.floorNumber) api.SetFloor(route.floorNumber);
-        else if (hasBuiltLayout && currentLayoutVersion == route.layoutVersion) { /* Wait for the student to confirm the entrance. */ }
+        else if (hasBuiltLayout && currentLayoutVersion == route.layoutVersion) ActivateNavigationRoute();
         else api.LoadLayout();
-        statusMessage = "Route from " + route.startLabel + " to " + route.tableLabel + " · " + route.seatId + ".";
+    }
+
+    private void ActivateNavigationRoute()
+    {
+        if (navigationRoute == null || navigationRoute.floorNumber != activeFloorNumber || navigationRoute.layoutVersion != currentLayoutVersion) return;
+        navigationStarted = true;
+        if (placeAtRouteStart && navigationRoute.start != null)
+        {
+            var root = simulatedVrVisible && xrRig != null ? xrRig.transform : player.transform;
+            var controller = root.GetComponent<CharacterController>();
+            var enabled = controller != null && controller.enabled;
+            if (enabled) controller.enabled = false;
+            root.position = new Vector3(navigationRoute.start.x, 0.05f, -navigationRoute.start.z);
+            if (enabled) controller.enabled = true;
+        }
+        placeAtRouteStart = false;
+        DrawRoute();
+        var route = navigationRoute;
+        ReportNavigation("ready", "Floor " + route.floorNumber + " · " + NavigationTableLabel(route) + " · seat " + route.seatNumber + " · " + route.seatId + ". Route from " + route.startLabel + ".");
+    }
+
+    private void ReloadNavigationRoute()
+    {
+        if (navigationStart == "current")
+        {
+            var root = simulatedVrVisible && xrRig != null ? xrRig.transform : player.transform;
+            api.LoadRouteFromPosition(navigationBookingId, activeFloorNumber, root.position);
+        }
+        else api.LoadRoute(navigationBookingId, navigationStart);
+    }
+
+    private void RefreshNavigationBooking()
+    {
+        if (!string.IsNullOrEmpty(navigationBookingId) && api.IsAuthenticated && !api.IsBusy) api.LoadMyBookings();
+    }
+
+    private void VerifyNavigationBooking(SeatSpaceBooking[] bookings)
+    {
+        if (string.IsNullOrEmpty(navigationBookingId)) return;
+        foreach (var booking in bookings ?? new SeatSpaceBooking[0])
+            if (booking != null && booking.id == navigationBookingId && booking.status == "confirmed"
+                && DateTimeOffset.TryParse(booking.endAt, out var end) && end > DateTimeOffset.UtcNow) return;
+        api.InvalidateRouteRequests();
+        ClearRouteVisual();
+        navigationRoute = null;
+        navigationStarted = false;
+        ReportNavigation("error", "This booking is no longer active. Navigation has been cleared.");
+        navigationBookingId = null;
     }
 
     private void ClearRouteVisual()
@@ -384,12 +508,12 @@ public sealed class SeatSpaceRuntime : MonoBehaviour
         if (GUILayout.Button(overviewVisible ? "Return to walk mode" : "Show top-down layout")) SetOverview(!overviewVisible);
         if (GUILayout.Button("Refresh availability")) api.RefreshAvailability();
         if (navigationRoute == null && !string.IsNullOrEmpty(navigationBookingId) && GUILayout.Button("Retry booked-seat route"))
-            api.LoadRoute(navigationBookingId, navigationStart);
+            ReloadNavigationRoute();
         if (navigationRoute != null && navigationRoute.floorNumber == activeFloorNumber)
         {
             GUILayout.Space(8f);
             GUILayout.Label("BOOKED SEAT ROUTE", MutedStyle());
-            GUILayout.Label(navigationRoute.tableLabel + " · " + navigationRoute.seatId, BodyStyle());
+            GUILayout.Label(NavigationTableLabel(navigationRoute) + " · " + navigationRoute.seatId, BodyStyle());
             if (!navigationStarted)
             {
                 GUILayout.Label("Walk to " + navigationRoute.startLabel + " and confirm your starting point.", MutedStyle());
@@ -492,6 +616,7 @@ public sealed class SeatSpaceRuntime : MonoBehaviour
                 {
                     navigationBookingId = booking.id;
                     navigationStart = "entrance";
+                    placeAtRouteStart = true;
                     api.LoadRoute(booking.id, navigationStart);
                 }
                 if (CanCancel(booking))

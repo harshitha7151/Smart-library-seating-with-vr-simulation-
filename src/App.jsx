@@ -53,7 +53,7 @@ function App() {
 
   async function logout() {
     try { await apiRequest("/api/auth/logout", { method: "POST" }); }
-    finally { setUser(null); setPage("home"); }
+    finally { setUser(null); setNavigationBooking(null); setPage("home"); }
   }
 
   function requireLogin(seatId = null, floorNumber = 3) {
@@ -66,6 +66,13 @@ function App() {
     setNavigationBooking(id);
     setNavigationStart("entrance");
     setPage("navigation-start");
+  }
+
+  function openBookedNavigation(booking) {
+    if (!booking?.id) return;
+    setNavigationBooking(booking.id);
+    setNavigationStart("entrance");
+    setPage("unity");
   }
 
   async function startNavigation(start) {
@@ -92,6 +99,7 @@ function App() {
             onRequireLogin={requireLogin}
             onClearPendingSeat={() => setPendingSeat(null)}
             onOpenBookings={() => setPage("bookings")}
+            onBooked={openBookedNavigation}
           />
         </Suspense>
       </div>
@@ -102,6 +110,7 @@ function App() {
     user={user}
     bookingId={navigationBooking}
     navigationStart={navigationStart}
+    onChooseStart={() => setPage("navigation-start")}
     onHome={() => setPage("home")}
     onOpenMap={() => setPage("map")}
     onOpenBookings={() => { if (user) setPage("bookings"); else { setReturnTo("bookings"); setPage("auth"); } }}
@@ -111,7 +120,7 @@ function App() {
   /></Suspense>;
 
   if (page === "assistant") return <Suspense fallback={<PageLoading>Loading the assistant…</PageLoading>}><AssistantPage
-    user={user} onHome={() => setPage("home")} onNavigate={navigateToBooking} onBookings={() => setPage("bookings")}
+    user={user} onHome={() => setPage("home")} onNavigate={navigateToBooking} onBooked={openBookedNavigation} onBookings={() => setPage("bookings")}
     onSelectSeat={(seat) => { setPendingSeat({ seatId: seat.seatId, floorNumber: seat.floorNumber }); setPage("map"); }}
   /></Suspense>;
 
@@ -121,7 +130,8 @@ function App() {
 
   if (page === "auth") return <Suspense fallback={<PageLoading>Loading sign-in…</PageLoading>}><AuthPage onHome={() => setPage("home")} onSignedIn={(nextUser) => { setUser(nextUser); setPage(returnTo); }} /></Suspense>;
   if (page === "admin-auth") return <Suspense fallback={<PageLoading>Loading administrator sign-in…</PageLoading>}><AdminAuthPage onHome={() => setPage("home")} onSignedIn={(nextUser) => { setUser(nextUser); setPage("admin-layout"); }} /></Suspense>;
-  if (page === "bookings") return <Suspense fallback={<PageLoading>Loading your bookings…</PageLoading>}>{user ? <BookingPage onHome={() => setPage("home")} onNavigate={navigateToBooking} /> : <AuthPage onHome={() => setPage("home")} onSignedIn={(nextUser) => { setUser(nextUser); setPage("bookings"); }} />}</Suspense>;
+  if (page === "bookings") return <Suspense fallback={<PageLoading>Loading your bookings…</PageLoading>}>{user ? <BookingPage onHome={() => setPage("home")} onNavigate={navigateToBooking}
+    onBookingCancelled={(id) => setNavigationBooking((current) => current === id ? null : current)} /> : <AuthPage onHome={() => setPage("home")} onSignedIn={(nextUser) => { setUser(nextUser); setPage("bookings"); }} />}</Suspense>;
   if (page === "profile") return <Suspense fallback={<PageLoading>Loading your profile…</PageLoading>}>{user ? <ProfilePage user={user} onHome={() => setPage("home")} onUpdated={setUser} onLogout={logout} /> : <AuthPage onHome={() => setPage("home")} onSignedIn={(nextUser) => { setUser(nextUser); setPage("profile"); }} />}</Suspense>;
 
   return (

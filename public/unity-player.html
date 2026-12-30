@@ -46,6 +46,31 @@
       const errorMessage = document.querySelector("#unity-error-message");
       const fullscreen = document.querySelector("#unity-fullscreen");
       let failed = false;
+      let unityInstance = null;
+      let layoutBridgeReady = false;
+      let navigationBridgeReady = false;
+
+      // The new player announces its receiver. Older builds keep the parent reload fallback.
+      window.addEventListener("seatspace-layout-bridge-ready", () => {
+        layoutBridgeReady = true;
+        if (unityInstance) parentMessage("layout-bridge-ready");
+      });
+      window.addEventListener("seatspace-navigation-bridge-ready", () => {
+        navigationBridgeReady = true;
+        if (unityInstance) parentMessage("navigation-bridge-ready");
+      });
+      window.addEventListener("message", (event) => {
+        if (event.origin !== window.location.origin || event.source !== window.parent ||
+            event.data?.source !== "seatspace-react" || !unityInstance) return;
+        if (event.data.type === "layout-changed" && layoutBridgeReady && [3, 4].includes(event.data.floorNumber)) {
+          unityInstance.SendMessage("SeatSpace Virtual Library", "RefreshLayoutFromHost", String(event.data.floorNumber));
+        }
+        if (event.data.type === "navigate-booking" && navigationBridgeReady &&
+            typeof event.data.bookingId === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(event.data.bookingId) &&
+            typeof event.data.start === "string" && event.data.start.length > 0 && event.data.start.length <= 200) {
+          unityInstance.SendMessage("SeatSpace Virtual Library", "ReceiveNavigationFromHost", JSON.stringify({ bookingId: event.data.bookingId, start: event.data.start }));
+        }
+      });
 
       const fail = (value) => {
         if (failed) return;
@@ -89,10 +114,13 @@
           progress.style.width = `${Math.round(value * 100)}%`;
           parentMessage("progress", { value });
         }).then((instance) => {
+          unityInstance = instance;
           loading.hidden = true;
           fullscreen.hidden = false;
           fullscreen.addEventListener("click", () => instance.SetFullscreen(1));
           parentMessage("ready");
+          if (layoutBridgeReady) parentMessage("layout-bridge-ready");
+          if (navigationBridgeReady) parentMessage("navigation-bridge-ready");
           canvas.focus();
         }).catch(fail);
       };

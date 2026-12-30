@@ -13,7 +13,8 @@ public sealed class SeatSpaceApiClient : MonoBehaviour
     public event Action<LibraryLayoutDocument> LayoutLoaded;
     public event Action<SeatStatus[]> AvailabilityLoaded;
     public event Action<string> MessageChanged;
-    public event Action<string> BookingCompleted;
+    public event Action<SeatSpaceBooking> BookingCompleted;
+    public event Action<string> RouteFailed;
     public event Action<SeatSpaceBooking[]> BookingsLoaded;
     public event Action<SeatNavigationRoute> RouteLoaded;
     public event Action LayoutConnectionLost;
@@ -23,6 +24,7 @@ public sealed class SeatSpaceApiClient : MonoBehaviour
     private bool bookingInProgress;
     private bool accountRequestInProgress;
     private bool checkingLayoutVersion;
+    private int routeRequestVersion;
     private int floorNumber = 3;
     private string sessionCookie = "";
     private bool availabilityRequestPending;
@@ -58,21 +60,39 @@ public sealed class SeatSpaceApiClient : MonoBehaviour
 
     public void LoadRoute(string bookingId, string start = "entrance")
     {
-        if (!string.IsNullOrWhiteSpace(bookingId)) StartCoroutine(GetRoute(bookingId, start));
+        if (!string.IsNullOrWhiteSpace(bookingId)) StartCoroutine(GetRoute(bookingId, "?start=" + Uri.EscapeDataString(start), ++routeRequestVersion));
     }
 
-    private IEnumerator GetRoute(string bookingId, string start)
+    public void LoadRouteFromPosition(string bookingId, int floor, Vector3 worldPosition)
     {
-        using (var request = UnityWebRequest.Get(ApiRoot + "/navigation/bookings/" + Uri.EscapeDataString(bookingId) + "?start=" + Uri.EscapeDataString(start)))
+        if (string.IsNullOrWhiteSpace(bookingId)) return;
+        var query = "?startFloor=" + floor + "&x=" + worldPosition.x.ToString("R", CultureInfo.InvariantCulture)
+            + "&z=" + (-worldPosition.z).ToString("R", CultureInfo.InvariantCulture);
+        StartCoroutine(GetRoute(bookingId, query, ++routeRequestVersion));
+    }
+
+    public void InvalidateRouteRequests() { routeRequestVersion++; }
+
+    private IEnumerator GetRoute(string bookingId, string query, int version)
+    {
+        using (var request = UnityWebRequest.Get(ApiRoot + "/navigation/bookings/" + Uri.EscapeDataString(bookingId) + query))
         {
             AttachSession(request);
             request.timeout = 20;
             yield return request.SendWebRequest();
-            if (request.result != UnityWebRequest.Result.Success) { MessageChanged?.Invoke(ErrorMessage(request)); yield break; }
+            if (version != routeRequestVersion) yield break;
+            if (request.result != UnityWebRequest.Result.Success)
+            {
+                var message = ErrorMessage(request);
+                MessageChanged?.Invoke(message);
+                RouteFailed?.Invoke(message);
+                yield break;
+            }
             SeatNavigationRoute route = null;
             try { route = JsonUtility.FromJson<SeatNavigationRoute>(request.downloadHandler.text); }
             catch (Exception error) { MessageChanged?.Invoke("Could not read the route: " + error.Message); }
             if (route != null && route.points != null && route.points.Length > 0) RouteLoaded?.Invoke(route);
+            else RouteFailed?.Invoke("The server returned no valid route.");
         }
     }
 
@@ -502,7 +522,7 @@ public sealed class SeatSpaceApiClient : MonoBehaviour
                     var confirmation = "Booked " + seatId + " | " + start.LocalDateTime.ToString("ddd, h:mm tt") + " – " + end.LocalDateTime.ToString("h:mm tt") + " | booking " + bookingId;
                     MessageChanged?.Invoke(confirmation);
                     bookingInProgress = false;
-                    BookingCompleted?.Invoke(confirmation);
+                    BookingCompleted?.Invoke(response.booking);
                     LoadMyBookings();
                     RefreshAvailability();
                 }
