@@ -38,6 +38,7 @@
 .sp3d-close:hover { background: #f5f5f5; color: #333; }
 
 .sp3d-body { margin-bottom: 14px; }
+.sp3d-table-id { margin: -4px 0 10px; color: #64748b; font-size: 12px; }
 
 .sp3d-row {
   display: flex;

@@ -1,6 +1,24 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as layout from "./scene3DData.js";
+import { tableDisplayLabel } from "./layoutLabels.js";
+
+test("fourth-floor upper shelf fits inside the study room", () => {
+  const room = layout.floor4.floorZones.find((zone) => zone.id === "upper-study");
+  const shelf = layout.floor4.shelves[2];
+  assert.ok(Math.abs(shelf.x - room.x) + shelf.w / 2 <= room.w / 2);
+  assert.ok(Math.abs(shelf.z - room.z) + shelf.d / 2 <= room.d / 2);
+});
+
+test("fourth-floor tables have distinct readable map labels without changing stable IDs", () => {
+  const labels = layout.floor4.tables.map((table) => tableDisplayLabel(table, true));
+  assert.equal(labels.length, 14);
+  assert.equal(new Set(labels).size, 14);
+  assert.equal(tableDisplayLabel({ id: "F4-T1", label: "T" }, true), "T1");
+  assert.equal(tableDisplayLabel({ id: "F4-UPPER-1", label: "" }), "Upper study 1 (U1)");
+  assert.equal(tableDisplayLabel({ id: "F4-T1", label: "Quiet table" }), "Quiet table");
+  assert.equal(tableDisplayLabel({ id: "T14", label: "T14(4)" }), "T14(4)");
+});
 
 test("both separate floor models exist and keep stable floor identities", () => {
   assert.ok(layout.floor3);

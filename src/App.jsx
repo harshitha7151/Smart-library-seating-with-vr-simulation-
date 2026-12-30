@@ -4,7 +4,6 @@ import { apiRequest } from "./api";
 
 const LibraryMap3D = lazy(() => import("./LibraryMap3D"));
 const UnityLibraryPage = lazy(() => import("./UnityLibraryPage"));
-const DatabaseLab = lazy(() => import("./DatabaseLab"));
 const AdminLayoutPage = lazy(() => import("./AdminLayoutPage"));
 const AssistantPage = lazy(() => import("./AssistantPage"));
 const NavigationStartPage = lazy(() => import("./NavigationStartPage"));
@@ -116,10 +115,6 @@ function App() {
     onSelectSeat={(seat) => { setPendingSeat({ seatId: seat.seatId, floorNumber: seat.floorNumber }); setPage("map"); }}
   /></Suspense>;
 
-  if (page === "database") return user?.isAdmin
-    ? <Suspense fallback={<PageLoading>Loading the database lab…</PageLoading>}><DatabaseLab onHome={() => setPage("home")} /></Suspense>
-    : <div className="page-loading" role="alert">Administrator access is required. <button onClick={() => setPage("home")}>Return home</button></div>;
-
   if (page === "admin-layout") return user?.isAdmin
     ? <Suspense fallback={<PageLoading>Loading the library layout editor…</PageLoading>}><AdminLayoutPage onHome={() => setPage("home")} /></Suspense>
     : <div className="page-loading" role="alert">Administrator access is required. <button onClick={() => setPage("home")}>Return home</button></div>;
@@ -138,7 +133,7 @@ function App() {
           <button onClick={() => setPage("map")}>Explore library</button>
           <button onClick={() => { setNavigationBooking(null); setPage("unity"); }}>Virtual library</button>
           <button onClick={() => { if (user) setPage("assistant"); else { setReturnTo("assistant"); setPage("auth"); } }}>Library assistant</button>
-          {user?.isAdmin && <><button onClick={() => setPage("admin-layout")}>Manage layout</button><button onClick={() => setPage("database")}>Database Lab</button></>}
+          {user?.isAdmin && <button onClick={() => setPage("admin-layout")}>Manage layout</button>}
           {!user && <button onClick={() => setPage("admin-auth")}>Administrator sign in</button>}
           {user ? <>
             <button onClick={() => setPage("bookings")}>My Bookings</button>

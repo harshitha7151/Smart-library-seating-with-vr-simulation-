@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { apiRequest } from "./api";
+import { tableDisplayLabel } from "./layoutLabels";
 
 const labelMatches = (table, name) => Boolean(name) && (table.id.toUpperCase() === name
-  || table.id.toUpperCase().endsWith(`-${name}`) || table.label.split(/\s/)[0].toUpperCase() === name);
+  || table.id.toUpperCase().endsWith(`-${name}`) || tableDisplayLabel(table, true).toUpperCase() === name
+  || String(table.label ?? "").split(/\s/)[0].toUpperCase() === name);
 function suggestedSeats(table, count) {
   const [x,z] = table.position, [w,d] = table.dimensions, angle = table.rotation || 0;
   const used = new Set(table.seats.map((seat) => seat.number));
@@ -36,11 +38,11 @@ export default function AdminAssistant({ onChanged }) {
         if (parsed.intent === "search" && /\b(unavailable|blocked|reserved|booked|maintenance)\b/i.test(command)) {
           const matches = floors.filter((f) => !parsed.floor || f.floorNumber === parsed.floor).flatMap((f) =>
             f.tables.flatMap((t) => t.seats.filter((s) => !t.isActive || !s.isActive || s.bookingStatus !== "available")
-              .map((s) => `Floor ${f.floorNumber} · ${t.label} · S${s.number} · ${!t.isActive || !s.isActive ? "deactivated" : s.bookingStatus}`)));
+              .map((s) => `Floor ${f.floorNumber} · ${tableDisplayLabel(t)} · S${s.number} · ${!t.isActive || !s.isActive ? "deactivated" : s.bookingStatus}`)));
           setMessage(matches.join(" | ") || "No unavailable seats were found.");
           return;
         }
-        if (parsed.intent === "search") { setMessage(floors.filter((f) => !parsed.floor || f.floorNumber===parsed.floor).flatMap((f) => f.tables.filter((t) => t.isActive).map((t) => `${t.label} · floor ${f.floorNumber} · ${t.seats.filter(s=>s.isActive).length} seats`)).join(" | ") || "No tables found."); return; }
+        if (parsed.intent === "search") { setMessage(floors.filter((f) => !parsed.floor || f.floorNumber===parsed.floor).flatMap((f) => f.tables.filter((t) => t.isActive).map((t) => `${tableDisplayLabel(t)} · floor ${f.floorNumber} · ${t.seats.filter(s=>s.isActive).length} seats`)).join(" | ") || "No tables found."); return; }
         setMessage("Try Add six seats to T11, Move T8 to the fourth floor, or Deactivate seat S4 from T11."); return;
       }
       const find = (name) => all.filter((t) => labelMatches(t,name) && (!parsed.floor || t.floor===parsed.floor));
@@ -54,7 +56,7 @@ export default function AdminAssistant({ onChanged }) {
         if (!parsed.count || parsed.count>32) { setMessage("Specify between 1 and 32 seats."); return; }
         const seats=suggestedSeats(table,parsed.count);
         if (seats.length!==parsed.count) { setMessage("Cannot suggest enough distinct positions. Use the layout editor."); return; }
-        setProposal({ title:`Add ${seats.length} seats to ${table.label} on floor ${table.floor}`, path:`/api/admin/layout/tables/${encodeURIComponent(table.id)}/seats`, method:"POST", body:{seats,expectedVersions:versions} });
+        setProposal({ title:`Add ${seats.length} seats to ${tableDisplayLabel(table)} on floor ${table.floor}`, path:`/api/admin/layout/tables/${encodeURIComponent(table.id)}/seats`, method:"POST", body:{seats,expectedVersions:versions} });
       } else if (parsed.operation === "deactivate") {
         const seat=table.seats.find((s) => s.number===parsed.seat && s.isActive);
         if (!seat) { setMessage("Specify an active seat number and its table."); return; }
@@ -66,11 +68,11 @@ export default function AdminAssistant({ onChanged }) {
         const target=targets[0];
         const number=Array.from({length:100},(_,i)=>i+1).find((n)=>!target.seats.some((s)=>s.number===n));
         if (!number) { setMessage("The destination has no free seat numbers."); return; }
-        setProposal({title:`Move ${seat.id} to ${target.label}, floor ${target.floor}`,path:`/api/admin/layout/seats/${encodeURIComponent(seat.id)}`,method:"PATCH",
+        setProposal({title:`Move ${seat.id} to ${tableDisplayLabel(target)}, floor ${target.floor}`,path:`/api/admin/layout/seats/${encodeURIComponent(seat.id)}`,method:"PATCH",
           body:{tableId:target.id,number,position:{...seat.position,x:target.position[0]+seat.position.x-table.position[0],z:target.position[1]+seat.position.z-table.position[1]},expectedVersions:versions}});
       } else {
         if (!parsed.floor) { setMessage("Specify the destination floor and enter its verified coordinates below."); return; }
-        setProposal({title:`Move ${table.label} to floor ${parsed.floor}`,path:`/api/admin/layout/tables/${encodeURIComponent(table.id)}`,method:"PATCH",needsPosition:true,
+        setProposal({title:`Move ${tableDisplayLabel(table)} to floor ${parsed.floor}`,path:`/api/admin/layout/tables/${encodeURIComponent(table.id)}`,method:"PATCH",needsPosition:true,
           body:{targetFloorNumber:parsed.floor,position:["",""],expectedVersions:versions}});
       }
       setMessage("Review the exact proposed change. The server will validate it again on confirmation.");

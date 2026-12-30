@@ -6,13 +6,14 @@ import FloorScene3D      from "./FloorScene3D";
 import SeatPanel3D       from "./SeatPanel3D";
 import { floor3, floor4, buildSeatState, STATUS } from "./scene3DData";
 import { apiRequest } from "./api";
+import { tableDisplayLabel } from "./layoutLabels";
 import "./LibraryMap3D.css";
 
 function mapSnapshot(response, localFloor, floorNumber) {
   const { label, layout, tables } = response;
   const labels = new Map();
   for (const table of tables) {
-    const name = table.label?.trim();
+    const name = tableDisplayLabel(table, true);
     if (name) labels.set(name, (labels.get(name) ?? 0) + 1);
   }
   return {
@@ -21,7 +22,8 @@ function mapSnapshot(response, localFloor, floorNumber) {
     fences: layout.patioBoundaries, roomLabels: layout.roomLabels, shelves: layout.shelves,
     plants: layout.plants, entrance: layout.entrance, furniture: layout.furniture,
     cameraDefault: layout.cameraDefault, fitBounds: layout.fitBounds ?? localFloor.fitBounds ?? [29, 19],
-    tables: tables.map((table) => ({ id: table.id, label: labels.get(table.label?.trim()) === 1 ? table.label : table.id, seats: table.activeSeatCount ?? table.seatCount,
+    tables: tables.map((table) => ({ id: table.id, label: labels.get(tableDisplayLabel(table, true)) === 1 ? tableDisplayLabel(table, true) : table.id,
+      fullLabel: tableDisplayLabel(table), seats: table.activeSeatCount ?? table.seatCount,
       seatRecords: table.seats, pos: table.position, size: table.dimensions, rotation: table.rotation ?? 0,
       outdoor: table.outdoor, round: table.id.startsWith("F4-ROUND"),
       displayTable: floorNumber === 3 || table.id !== "F4-PERIMETER",
@@ -434,7 +436,8 @@ export default function LibraryMap3D({ isAuthenticated = false, onRequireLogin, 
                 <span className="sp3d-badge">TABLE SELECTED</span>
                 <button className="sp3d-close" onClick={clearSelection} aria-label="Clear table selection">×</button>
               </div>
-              <h2>{selectedTable.id}</h2>
+              <h2>{selectedTable.fullLabel ?? selectedTable.label}</h2>
+              <p className="sp3d-table-id">{selectedTable.id}</p>
               <p>{selectedTable.seats} individual seats · click a seat ID to inspect its live status.</p>
               <div className="sp3d-table-seats">
                 {selectedTable.chairPositions.map((_, index) => {
@@ -447,7 +450,7 @@ export default function LibraryMap3D({ isAuthenticated = false, onRequireLogin, 
             </div>
           ) : <SeatPanel3D
             selectedSeat={selectedSeat}
-            tableLabel={selectedSeatDetails?.table.label}
+            tableLabel={selectedSeatDetails?.table.fullLabel ?? selectedSeatDetails?.table.label}
             seatLabel={selectedSeatDetails ? `S${selectedSeatDetails.seat.number}` : undefined}
             floor={floor}
             seatState={seatState}
@@ -464,6 +467,7 @@ export default function LibraryMap3D({ isAuthenticated = false, onRequireLogin, 
             <div className="lm3d-no-sel">
               <span>🪑</span>
               <p>{availabilityError || layoutError || "Tap an available blue chair to view its seat details."}</p>
+              {activeFloorNumber === 4 && <p className="lm3d-label-key">Table codes: U upper study · O open area · R round · T side tables · P perimeter. Select a chair to see its exact seat ID.</p>}
               <p style={{fontSize:"12px",color:"#94a3b8",marginTop:"8px"}}>{layoutError ? `Showing the local ${activeFloorNumber === 3 ? "third" : "fourth"}-floor drawing.` : "Layout and availability are read from the SeatSpace API."}</p>
             </div>
           )}

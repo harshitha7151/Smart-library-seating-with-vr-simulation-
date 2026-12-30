@@ -130,7 +130,7 @@ const floor4Plants = [[526,36],[1126,36],[520,286],[1124,286],[623,356],[801,356
 const floor4Shelves = [
   { x:f4x(543), z:f4z(644), w:1.42, d:4.25 }, // freestanding central shelving
   { x:f4x(157), z:f4z(478), w:0.34, d:2.7 }, // bag-area storage
-  { x:f4x(578), z:f4z(33), w:11.8, d:0.3 }, // upper room perimeter ledge
+  { x:f4x(843), z:f4z(18), w:12.8, d:0.3 }, // upper room perimeter ledge, inside the north wall
 ];
 const floor4Tables = [
   f4Table("F4-UPPER-1", "", 688, 125, 95, 126, [[642,80,-Math.PI/2],[642,123,-Math.PI/2],[642,166,-Math.PI/2],[734,80,Math.PI/2],[734,123,Math.PI/2],[734,166,Math.PI/2]]),

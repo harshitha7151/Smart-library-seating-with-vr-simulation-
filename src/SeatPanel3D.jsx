@@ -60,7 +60,7 @@ export default function SeatPanel3D({
         <button className="sp3d-close" onClick={onClear} aria-label="Clear">✕</button>
       </div>
       <div className="sp3d-body">
-        {[["Floor", floor], ["Table", tableId], ["Seat", seatNum], ["Status", status === STATUS.AVAILABLE ? "Available" : status === STATUS.BOOKED ? "Reserved · not checked in" : status === STATUS.OCCUPIED ? "Checked in" : status === STATUS.UNAVAILABLE ? "Unavailable" : status === STATUS.UNKNOWN ? "Status unknown" : "Selected"]].map(([label, value]) => (
+        {[["Floor", floor], ["Table", tableId], ["Seat", seatNum], ["Seat ID", selectedSeat], ["Status", status === STATUS.AVAILABLE ? "Available" : status === STATUS.BOOKED ? "Reserved · not checked in" : status === STATUS.OCCUPIED ? "Checked in" : status === STATUS.UNAVAILABLE ? "Unavailable" : status === STATUS.UNKNOWN ? "Status unknown" : "Selected"]].map(([label, value]) => (
           <div className="sp3d-row" key={label}>
             <span className="sp3d-label">{label}</span>
             <span className={`sp3d-value ${label === "Status" ? `st-${status}` : ""}`}>{value}</span>

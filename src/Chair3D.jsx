@@ -2,6 +2,7 @@
 // One physical chair in the scene. Clickable. Changes color by seat state.
 
 import { useRef, useState } from "react";
+import { Html } from "@react-three/drei";
 import { STATUS } from "./scene3DData";
 
 const COLORS = {
@@ -14,7 +15,7 @@ const COLORS = {
 };
 const HOVER_LIGHTEN = "#f9d34a";
 
-export default function Chair3D({ seatId, position, rotationY = 0, state, isSelected = false, onSelect }) {
+export default function Chair3D({ seatId, tableLabel, seatNumber, position, rotationY = 0, state, isSelected = false, onSelect }) {
   const meshRef  = useRef();
   const [hovered, setHovered] = useState(false);
 
@@ -38,6 +39,9 @@ export default function Chair3D({ seatId, position, rotationY = 0, state, isSele
       onPointerLeave={e => { e.stopPropagation(); setHovered(false); document.body.style.cursor = "auto"; }}
       onClick={handleClick}
     >
+      {(hovered || isSelected) && <Html position={[0, 0.99, 0]} center distanceFactor={8} style={{ pointerEvents: "none" }}>
+        <span className="lm3d-chair-label">{tableLabel} · S{seatNumber}</span>
+      </Html>}
       {/* Seat plate */}
       <mesh ref={meshRef} castShadow receiveShadow position={[0, 0.22, 0]}>
         <boxGeometry args={[0.34, 0.06, 0.34]} />

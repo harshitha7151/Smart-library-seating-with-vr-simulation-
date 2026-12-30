@@ -69,6 +69,8 @@ export default function Table3D({ tableData, seatState, selectedSeat, selectedTa
           <group key={seatId}>
             <Chair3D
               seatId={seatId}
+              tableLabel={label}
+              seatNumber={tableData.seatRecords?.[idx]?.number ?? idx + 1}
               position={[cx, 0, cz]}
               rotationY={rotationY}
               state={st}

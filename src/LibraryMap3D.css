@@ -10,6 +10,8 @@
   color: #f1f5f9;
   overflow: hidden;
 }
+.lm3d-chair-label { display: inline-block; padding: 5px 8px; border: 1px solid #c6a45e; border-radius: 7px; color: #18372e; background: #fffefa; box-shadow: 0 3px 12px #15241a40; font: 700 12px/1.2 Inter, system-ui, sans-serif; white-space: nowrap; }
+.lm3d-label-key { max-width: 340px; margin: 10px auto 0; color: #60738a; font-size: 12px; line-height: 1.55; }
 
 /* ── Top bar ── */
 .lm3d-topbar {
