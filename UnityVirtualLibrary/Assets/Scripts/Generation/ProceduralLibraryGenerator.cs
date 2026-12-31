@@ -329,6 +329,9 @@ public sealed class ProceduralLibraryGenerator : MonoBehaviour
         var hit = root.AddComponent<BoxCollider>();
         hit.center = new Vector3(0f, 0.42f, 0f);
         hit.size = new Vector3(0.48f, 0.88f, 0.5f);
+        // Chairs are selectable targets. Their oversized hit boxes must not block
+        // the explorer in the narrow aisles between adjacent chairs.
+        hit.isTrigger = true;
 
         var fabric = new Color32(47, 140, 87, 255);
         var chair = new Color32(103, 72, 48, 255);

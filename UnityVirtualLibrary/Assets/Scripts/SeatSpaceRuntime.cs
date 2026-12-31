@@ -203,7 +203,8 @@ public sealed class SeatSpaceRuntime : MonoBehaviour
         root.transform.position = new Vector3(2.48f, 0.05f, -5.9f);
         var controller = root.AddComponent<CharacterController>();
         controller.height = 1.78f;
-        controller.radius = 0.27f;
+        controller.radius = SeatSpacePlayerController.ExplorerRadius;
+        controller.skinWidth = SeatSpacePlayerController.ExplorerSkinWidth;
         controller.center = new Vector3(0f, 0.89f, 0f);
         controller.stepOffset = 0.28f;
         controller.slopeLimit = 45f;
@@ -454,7 +455,7 @@ public sealed class SeatSpaceRuntime : MonoBehaviour
             ? xrRig.GetComponentInChildren<Camera>() : viewCamera;
         if (selectionCamera == null) return;
         var ray = selectionCamera.ScreenPointToRay(Input.mousePosition);
-        if (!Physics.Raycast(ray, out var hit, 80f)) return;
+        if (!Physics.Raycast(ray, out var hit, 80f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Collide)) return;
         var seat = hit.collider.GetComponentInParent<SeatInteractable>();
         if (seat == null)
         {
@@ -933,7 +934,8 @@ public sealed class SeatSpaceRuntime : MonoBehaviour
             if (xrCharacter != null)
             {
                 xrCharacter.height = 1.78f;
-                xrCharacter.radius = 0.27f;
+                xrCharacter.radius = SeatSpacePlayerController.ExplorerRadius;
+                xrCharacter.skinWidth = SeatSpacePlayerController.ExplorerSkinWidth;
                 xrCharacter.center = new Vector3(0f, 0.89f, 0f);
                 xrCharacter.stepOffset = 0.28f;
             }

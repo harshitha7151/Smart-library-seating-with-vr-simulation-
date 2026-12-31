@@ -3,6 +3,9 @@ using UnityEngine;
 [RequireComponent(typeof(CharacterController))]
 public sealed class SeatSpacePlayerController : MonoBehaviour
 {
+    // A narrow virtual capsule lets visitors use the aisles between table edges.
+    public const float ExplorerRadius = 0.02f;
+    public const float ExplorerSkinWidth = 0.002f;
     public Camera viewCamera;
     public float walkSpeed = 3.2f;
     public float sprintSpeed = 5.0f;
