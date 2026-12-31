@@ -1,4 +1,7 @@
 mergeInto(LibraryManager.library, {
+  SeatSpaceSimulationModeChanged: function (enabled) {
+    window.dispatchEvent(new CustomEvent('seatspace-simulation-mode', { detail: { enabled: !!enabled } }));
+  },
   SeatSpaceAnnounceLayoutBridge: function () {
     window.dispatchEvent(new Event('seatspace-layout-bridge-ready'));
   },

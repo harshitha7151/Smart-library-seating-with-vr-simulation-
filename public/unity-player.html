@@ -8,8 +8,8 @@
       :root { color-scheme: dark; font-family: Inter, system-ui, sans-serif; background: #111820; }
       * { box-sizing: border-box; }
       html, body, #unity-container { width: 100%; height: 100%; margin: 0; overflow: hidden; }
-      #unity-container { position: relative; display: grid; place-items: center; background: #111820; }
-      #unity-canvas { width: 100%; height: 100%; background: #111820; outline: none; }
+      #unity-container { position: relative; display: block; overflow:hidden; background: #111820; }
+      #unity-canvas { position:absolute; inset:0; display:block; width: 100%; height: 100%; background: #111820; outline: none; }
       #unity-loading, #unity-error { position: absolute; inset: 0; display: grid; place-content: center; gap: 14px; padding: 24px; text-align: center; background: #111820e8; }
       #unity-loading[hidden], #unity-error[hidden] { display: none; }
       #unity-progress-track { width: min(420px, 70vw); height: 8px; overflow: hidden; border-radius: 999px; background: #ffffff24; }
@@ -20,21 +20,29 @@
       #unity-fullscreen { position: absolute; right: 14px; bottom: 14px; z-index: 2; border: 1px solid #ffffff4d; border-radius: 8px; padding: 8px 11px; color: white; background: #111827cc; cursor: pointer; }
       #unity-error { z-index: 4; color: #fee2e2; background: #290d12f2; }
       #unity-error strong { font-size: 20px; }
-      #walk-controls {display:none;position:absolute;left:10px;bottom:10px;z-index:2;background:#102820ed;border-radius:12px;padding:10px;color:white;font-size:13px;max-width:calc(100% - 20px)}
+      [hidden] { display:none !important; }
+      #simulation-toggle {position:absolute;right:14px;bottom:62px;z-index:2;border:1px solid #ffffff60;border-radius:10px;padding:11px 15px;color:white;background:#12664f;cursor:pointer;font:600 14px system-ui;min-height:44px}
+      #simulation-status {position:absolute;right:14px;bottom:112px;z-index:2;background:#102820ed;color:white;border-radius:8px;padding:8px 12px;max-width:260px;font-size:13px}
+      #walk-controls {display:block;position:absolute;left:10px;bottom:10px;z-index:2;background:#102820ed;border-radius:12px;padding:10px;color:white;font-size:13px;max-width:calc(100% - 20px)}
       #walk-controls summary {cursor:pointer;font-weight:600}
       #walk-controls section {display:grid;grid-template-columns:repeat(3,44px) minmax(64px,100px);gap:4px;margin-top:8px;touch-action:none;user-select:none}
-      #walk-controls button,#walk-controls span {display:grid;place-items:center;background:#254a40;color:white;border:1px solid #ffffff40;border-radius:8px;height:42px;font-size:20px;cursor:pointer}
+      #walk-controls button,#walk-controls span {display:grid;place-items:center;background:#254a40;color:white;border:1px solid #ffffff40;border-radius:8px;height:44px;font-size:20px;cursor:pointer}
       #walk-controls button:active {background:#087759}
       #walk-controls span {grid-area:1/4/3/5;height:auto;font-size:13px;text-align:center;cursor:grab}
-      #touch-help { display: none; }
+      #touch-help { display: block; margin-top:6px; max-width:240px; }
       @media (pointer: coarse), (max-width: 700px) {
         #unity-canvas { width: 100%; height: 100%; touch-action: none; }
         #walk-controls:not([hidden]) { display: block; }
         #walk-controls { bottom: 8px; left: 8px; padding: 8px; }
-        #walk-controls button { height: 46px; }
-        #walk-keys-label { display: none !important; }
-        #touch-help { display: block; margin-top: 6px; max-width: 240px; }
+        #walk-controls button { height: 44px; }
+        #touch-help { display:none; }
+        #unity-container:has(#walk-controls:not([hidden])) #simulation-toggle {bottom:150px;right:8px}
+        #unity-container:has(#walk-controls:not([hidden])) #simulation-status {bottom:200px;right:8px}
+        #walk-controls section {grid-template-columns:repeat(3,40px) 64px}
         #unity-fullscreen { top: auto; bottom: 8px; right: 8px; min-height: 44px; }
+      }
+      @media (max-width:340px) {
+        #walk-controls section {grid-template-columns:repeat(3,36px) 54px}
       }
     </style>
     <script src="/unity-controls.js"></script>
@@ -42,6 +50,8 @@
   <body>
     <div id="unity-container">
       <canvas id="unity-canvas" width="960" height="600" tabindex="-1"></canvas>
+      <button id="simulation-toggle" type="button" hidden aria-pressed="false">Enter VR simulation</button>
+      <div id="simulation-status" role="status" hidden></div>
       <details id="walk-controls" hidden open>
         <summary>Walk &amp; turn · Hold to move</summary>
         <section>
@@ -53,8 +63,7 @@
           <button data-key="D" aria-label="Step right">→</button>
           <span data-look>Swipe here<br>to look</span>
         </section>
-        <label id="walk-keys-label" style="display:block;margin-top:6px"><input id="walk-keys" type="checkbox" checked> Keyboard shortcuts</label>
-        <div id="touch-help">Hold an arrow to walk or turn. Swipe the look pad to look around. Tap a chair to select it.</div>
+        <div id="touch-help">Hold arrows to move. ↶ ↷ turn. Drag the look pad to look around. Select a chair to book.</div>
       </details>
       <div id="unity-loading" role="status">
         <strong>Loading SeatSpace Virtual Library</strong>

@@ -62,6 +62,8 @@ public sealed class SeatSpaceRuntime : MonoBehaviour
 #endif
 #if UNITY_WEBGL && !UNITY_EDITOR
     [DllImport("__Internal")]
+    private static extern void SeatSpaceSimulationModeChanged(int enabled);
+    [DllImport("__Internal")]
     private static extern void SeatSpaceAnnounceLayoutBridge();
     [DllImport("__Internal")]
     private static extern void SeatSpaceAnnounceNavigationBridge();
@@ -438,14 +440,20 @@ public sealed class SeatSpaceRuntime : MonoBehaviour
         // H belongs to the XR Device Simulator's hand/controller-mode action.
         // Use F1 for the SeatSpace HUD toggle to avoid overlapping controls.
         if (Input.GetKeyDown(KeyCode.F1)) hudVisible = !hudVisible;
-        if (simulatedVrVisible || !Input.GetMouseButtonDown(0) || viewCamera == null || generator == null) return;
+        if (!Input.GetMouseButtonDown(0) || viewCamera == null || generator == null) return;
+#if !UNITY_WEBGL || UNITY_EDITOR
+        if (simulatedVrVisible) return;
+#endif
 #if UNITY_WEBGL && !UNITY_EDITOR
         var pointer = new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y);
         if (hudVisible && (floorPickerRect.Contains(pointer) || compactPanelRect.Contains(pointer))) return;
 #else
         if (hudVisible && Input.mousePosition.x > Screen.width - PanelWidth - 24f) return;
 #endif
-        var ray = viewCamera.ScreenPointToRay(Input.mousePosition);
+        var selectionCamera = simulatedVrVisible && xrRig != null
+            ? xrRig.GetComponentInChildren<Camera>() : viewCamera;
+        if (selectionCamera == null) return;
+        var ray = selectionCamera.ScreenPointToRay(Input.mousePosition);
         if (!Physics.Raycast(ray, out var hit, 80f)) return;
         var seat = hit.collider.GetComponentInParent<SeatInteractable>();
         if (seat == null)
@@ -875,6 +883,18 @@ public sealed class SeatSpaceRuntime : MonoBehaviour
         statusMessage = "Walk mode restored. Move with arrows or WASD. Turn with Q/E or right-drag.";
     }
 
+    // Browser controls use the same mode switch as the Editor's F8 shortcut.
+    public void SetBrowserSimulation(string value)
+    {
+        if (value != "1" && value != "0") return;
+        bool requested = value == "1";
+        bool unchanged = simulatedVrVisible == requested;
+        SetSimulatedVR(requested);
+#if UNITY_WEBGL && !UNITY_EDITOR
+        if (unchanged || simulatedVrVisible != requested) SeatSpaceSimulationModeChanged(simulatedVrVisible ? 1 : 0);
+#endif
+    }
+
     private void SetSimulatedVR(bool enabled)
     {
         if (simulatedVrVisible == enabled) return;
@@ -903,6 +923,11 @@ public sealed class SeatSpaceRuntime : MonoBehaviour
             {
                 xrCamera.tag = "MainCamera";
                 xrCamera.enabled = true;
+#if UNITY_WEBGL && !UNITY_EDITOR
+                // A browser has no headset pose. Let the walk controller own look.
+                foreach (var behaviour in xrCamera.GetComponents<Behaviour>())
+                    if (behaviour.GetType().Name == "TrackedPoseDriver") behaviour.enabled = false;
+#endif
             }
             var xrCharacter = xrRig.GetComponent<CharacterController>();
             if (xrCharacter != null)
@@ -914,7 +939,11 @@ public sealed class SeatSpaceRuntime : MonoBehaviour
             }
             xrPlayer = xrRig.AddComponent<SeatSpacePlayerController>();
             xrPlayer.viewCamera = xrCamera;
+#if UNITY_WEBGL && !UNITY_EDITOR
+            xrPlayer.allowMouseLook = true;
+#else
             xrPlayer.allowMouseLook = false; // XR Device Simulator owns headset look.
+#endif
             xrPlayer.sprintKey = KeyCode.LeftAlt; // Left Shift manipulates the simulated controller.
             var inputManager = xrRig.GetComponent<InputActionManager>();
             if (inputManager == null) inputManager = xrRig.AddComponent<InputActionManager>();
@@ -925,12 +954,21 @@ public sealed class SeatSpaceRuntime : MonoBehaviour
             }
 
             xrSimulator = Instantiate(simulatorPrefab);
+#if UNITY_WEBGL && !UNITY_EDITOR
+            // The browser supplies its own touch/mouse controls. Keep the simulator
+            // running while hiding its overlapping sample instruction panel.
+            var simulatorPanel = xrSimulator.transform.Find("XR Device Simulator UI(Clone)");
+            if (simulatorPanel != null) simulatorPanel.gameObject.SetActive(false);
+#endif
             foreach (var seat in generator.Seats) seat.ConfigureXRInteraction(true, SelectSeatFromXR);
 #if !UNITY_WEBGL || UNITY_EDITOR
             if (xrCamera != null) CreateXRSeatPanel(xrCamera.transform);
 #endif
             simulatedVrVisible = true;
             statusMessage = "XR simulator active. Aim with the simulated controller ray and select an available seat.";
+#if UNITY_WEBGL && !UNITY_EDITOR
+            SeatSpaceSimulationModeChanged(1);
+#endif
             return;
         }
 
@@ -942,6 +980,8 @@ public sealed class SeatSpaceRuntime : MonoBehaviour
         xrCancelLabel = null;
         xrTimeLabel = null;
         xrDurationLabel = null;
+        if (player != null && xrRig != null)
+            PlaceRoot(player.transform, xrRig.transform.position, xrRig.transform.forward);
         if (xrSimulator != null) Destroy(xrSimulator);
         if (xrRig != null) Destroy(xrRig);
         xrSimulator = null;
@@ -956,6 +996,9 @@ public sealed class SeatSpaceRuntime : MonoBehaviour
         }
         if (player != null) player.enabled = true;
         simulatedVrVisible = false;
+#if UNITY_WEBGL && !UNITY_EDITOR
+        SeatSpaceSimulationModeChanged(0);
+#endif
         statusMessage = "Desktop mode restored. Move with arrows or WASD. Turn with Q/E or right-drag.";
     }
 

@@ -1,100 +1,101 @@
-// Adapt the bundled WebGL player's existing WASD and right-drag inputs.
+// Send movement directly to Unity so the controls work with touch and mouse.
 function enableLibraryControls(canvas, instance) {
   const panel = document.getElementById("walk-controls");
-  panel.hidden = false;
-  if (window.matchMedia?.("(pointer: coarse)")?.matches || window.innerWidth <= 700) panel.open = false;
-  const shortcuts = document.getElementById("walk-keys");
-  shortcuts.addEventListener("change", () => {
-    for (const id of [...held.keys()]) if (typeof id === "string") release(id);
-    canvas.focus();
-  });
-  const bindings = {ArrowUp:"W", ArrowDown:"S", ArrowLeft:"A", ArrowRight:"D", KeyQ:"Q", KeyE:"E"};
+  const toggle = document.getElementById("simulation-toggle");
+  const status = document.getElementById("simulation-status");
   const held = new Map();
+  let drag = null;
+  let active = false;
+  let pending = false;
+  let timeout;
   const send = (method, value) => instance.SendMessage("SeatSpace Virtual Library", method, value);
-  function updateTouchMovement() {
-    const keys = [...held.entries()].filter(([id]) => typeof id === "number").map(([, key]) => key);
+
+  function movement() {
+    const keys = [...held.values()];
     const axis = (positive, negative) => Number(keys.includes(positive)) - Number(keys.includes(negative));
     send("SetVirtualWalkInput", [axis("D", "A"), axis("W", "S"), axis("E", "Q")].join(","));
   }
-  const turning = key => key === "Q" || key === "E" || key === "look";
-  let x = 0, y = 0, drag, frame, last;
-  function mouse(type, dx=0, dy=0) {
-    if (type === "mousedown") {
-      const rect = canvas.getBoundingClientRect();
-      x = rect.left + rect.width * 0.34;
-      y = rect.top + rect.height / 2;
-    }
-    x += dx;
-    y += dy;
-    canvas.dispatchEvent(new MouseEvent(type, { bubbles:true, cancelable:true, view:window,
-      button:type === "mousemove" ? 0 : 2, buttons:type === "mouseup" ? 0 : 2,
-      clientX:x, clientY:y, screenX:x, screenY:y, movementX:dx, movementY:dy }));
-  }
-  function rotate(now) {
-    const keys = [...held.values()];
-    const sign = Number(keys.includes("E")) - Number(keys.includes("Q"));
-    if (sign) mouse("mousemove", sign * Math.round(Math.min(40, now-last)*0.42));
-    last = now;
-    frame = requestAnimationFrame(rotate);
-  }
-  function change(source, key) {
-    const previous = held.get(source);
-    if (previous === key) return;
-    if (typeof source === "number") {
-      if (key) held.set(source, key);
-      else held.delete(source);
-      updateTouchMovement();
-      return;
-    }
-    const before = new Set(held.values());
-    if (key) held.set(source,key);
-    else held.delete(source);
-    const after = new Set(held.values());
-    for (const letter of "WASD") {
-      if (before.has(letter) === after.has(letter)) continue;
-      const code = letter.charCodeAt(0);
-      canvas.dispatchEvent(new KeyboardEvent(after.has(letter) ? "keydown" : "keyup", {
-        bubbles:true, cancelable:true, key:letter.toLowerCase(),code:"Key"+letter,keyCode:code,which:code
-      }));
-    }
-    if (![...before].some(turning) && [...after].some(turning)) {
-      mouse("mousedown");
-      last = performance.now();
-      frame = requestAnimationFrame(rotate);
-    } else if ([...before].some(turning) && ![...after].some(turning)) {
-      cancelAnimationFrame(frame);
-      mouse("mouseup");
-    }
-  }
-  for (const type of ["keydown","keyup"]) window.addEventListener(type, e => {
-    if (!shortcuts.checked || !bindings[e.code] || e.ctrlKey || e.metaKey || e.altKey ||
-        (e.target !== canvas && e.target !== document.body && !held.has(e.code))) return;
-    e.preventDefault();
-    e.stopImmediatePropagation();
-    change(e.code,type === "keydown" ? bindings[e.code] : undefined);
-  }, true);
-  panel.addEventListener("pointerdown", e => {
-    const el = e.target.closest("[data-key], [data-look]");
-    if (!el) return;
-    e.preventDefault();
-    canvas.focus();
-    el.setPointerCapture(e.pointerId);
-    if (el.dataset.key) change(e.pointerId,el.dataset.key);
-    else {
-      drag = e;
-      change(e.pointerId,"look");
-    }
-  });
-  panel.addEventListener("pointermove", e => {
-    if (drag?.pointerId !== e.pointerId) return;
-    send("AddVirtualLookInput", `${e.clientX-drag.clientX},${e.clientY-drag.clientY}`);
-    drag = e;
-  });
   function release(id) {
-    if (drag?.pointerId === id) drag = null;
-    change(id);
+    if (drag?.id === id) drag = null;
+    if (held.delete(id)) movement();
   }
-  panel.addEventListener("lostpointercapture", e => release(e.pointerId));
-  window.addEventListener("blur", () => [...held.keys()].forEach(release));
-  canvas.addEventListener("contextmenu", e => e.preventDefault());
+  function releaseAll() {
+    drag = null;
+    if (held.size) { held.clear(); movement(); }
+  }
+  function notice(message) {
+    status.textContent = message;
+    status.hidden = !message;
+  }
+  function setMode(enabled) {
+    clearTimeout(timeout);
+    pending = false;
+    active = enabled;
+    releaseAll();
+    panel.hidden = !enabled;
+    panel.open = true;
+    toggle.disabled = false;
+    toggle.textContent = enabled ? "Exit VR simulation" : "Enter VR simulation";
+    toggle.setAttribute("aria-pressed", String(enabled));
+    if (enabled) canvas.focus();
+  }
+  toggle.hidden = false;
+  toggle.addEventListener("click", () => {
+    if (pending) return;
+    pending = true;
+    toggle.disabled = true;
+    notice(active ? "Exiting simulation…" : "Starting simulation…");
+    timeout = setTimeout(() => {
+      pending = false;
+      toggle.disabled = false;
+      notice("Simulation did not respond. Please try again.");
+    }, 12000);
+    try { send("SetBrowserSimulation", active ? "0" : "1"); }
+    catch {
+      clearTimeout(timeout);
+      pending = false;
+      toggle.disabled = false;
+      notice("Simulation could not start. Please reload the player.");
+    }
+  });
+  window.addEventListener("seatspace-simulation-mode", event => {
+    const enabled = event.detail?.enabled === true;
+    const failedToStart = pending && !active && !enabled;
+    setMode(enabled);
+    notice(failedToStart ? "VR simulation could not start. Try reloading the player." : "");
+  });
+  panel.addEventListener("pointerdown", event => {
+    if (!active) return;
+    const control = event.target.closest("[data-key], [data-look]");
+    if (!control) return;
+    event.preventDefault();
+    canvas.focus();
+    control.setPointerCapture(event.pointerId);
+    if (control.dataset.key) {
+      held.set(event.pointerId, control.dataset.key);
+      movement();
+    } else {
+      drag = { id:event.pointerId, x:event.clientX, y:event.clientY };
+    }
+  });
+  panel.addEventListener("pointermove", event => {
+    if (drag?.id !== event.pointerId) return;
+    send("AddVirtualLookInput", `${event.clientX - drag.x},${event.clientY - drag.y}`);
+    drag = { id:event.pointerId, x:event.clientX, y:event.clientY };
+  });
+  for (const type of ["pointerup", "pointercancel", "lostpointercapture"])
+    panel.addEventListener(type, event => release(event.pointerId));
+  panel.addEventListener("keydown", event => {
+    const key = event.target.closest("[data-key]")?.dataset.key;
+    if (!active || !key || ![" ", "Enter"].includes(event.key)) return;
+    event.preventDefault();
+    if (!held.has("keyboard-" + key)) { held.set("keyboard-" + key, key); movement(); }
+  });
+  panel.addEventListener("keyup", event => {
+    const key = event.target.closest("[data-key]")?.dataset.key;
+    if (key && [" ", "Enter"].includes(event.key)) release("keyboard-" + key);
+  });
+  window.addEventListener("blur", releaseAll);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) releaseAll(); });
+  canvas.addEventListener("contextmenu", event => event.preventDefault());
 }
