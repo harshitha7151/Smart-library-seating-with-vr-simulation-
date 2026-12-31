@@ -14,7 +14,7 @@ export const seatSearchSql = `WITH seat_state AS (
     AND ($3::smallint IS NULL OR t.floor_number=$3)
     -- Zero-sized records represent distributed seating areas, not one physical table.
     AND ($6::boolean OR ((t.dimensions->>0)::float8 > 0 AND (t.dimensions->>1)::float8 > 0))
-    AND ($4::text[] IS NULL OR upper(t.id)=ANY($4) OR upper(t.label)=ANY($4)
+    AND ($4::text[] IS NULL OR upper(t.id)=ANY($4) OR upper(t.label)=ANY($4) OR upper(split_part(t.label,' ',1))=ANY($4)
       OR EXISTS (SELECT 1 FROM unnest($4::text[]) AS q(label) WHERE upper(t.id) LIKE '%-' || q.label))
 ), grouped AS (
   SELECT "tableId", label, "floorNumber", count(*)::int AS capacity,

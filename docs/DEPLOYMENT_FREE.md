@@ -1,5 +1,18 @@
 # SeatSpace free hosting guide
 
+## Optional Gemini Library Assistant
+
+Create a Gemini API key in [Google AI Studio](https://aistudio.google.com/apikey).
+In the Render service dashboard, open **Environment**, add `GEMINI_API_KEY` with the key
+as a private environment variable, save, and restart the service. Do not add it to
+GitHub, a `VITE_` variable, or a public build setting. Leave it unset to use the
+structured fallback. No database migration is needed.
+
+Review [Gemini pricing](https://ai.google.dev/gemini-api/docs/pricing) and the
+project's billing status before enabling the key. Free-tier quotas and data-use
+terms differ from paid usage. SeatSpace does not activate billing. See
+[Library Assistant](LIBRARY_ASSISTANT.md) for privacy and request limits.
+
 ## Recommended setup
 
 Use one Render free web service for Express, the built React app and the existing

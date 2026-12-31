@@ -25,3 +25,19 @@ export function matchesClock(date, clock, timeZone) {
     return Number(parts.hour) === clock.hour && Number(parts.minute) === clock.minute;
   } catch { return false; }
 }
+
+export function requestedDay(text) {
+  return /\btomorrow\b/i.test(text) ? "tomorrow" : /\btoday\b/i.test(text) ? "today" : null;
+}
+
+export function matchesDay(date, day, timeZone, now = new Date()) {
+  try {
+    const dayNumber = value => {
+      const parts = Object.fromEntries(new Intl.DateTimeFormat("en-GB", {
+        timeZone, year:"numeric", month:"2-digit", day:"2-digit",
+      }).formatToParts(value).map(p=>[p.type,p.value]));
+      return Date.UTC(Number(parts.year),Number(parts.month)-1,Number(parts.day))/86400000;
+    };
+    return dayNumber(date) === dayNumber(now)+(day==="tomorrow" ? 1 : 0);
+  } catch { return false; }
+}

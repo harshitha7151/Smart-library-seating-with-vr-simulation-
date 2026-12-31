@@ -5,6 +5,7 @@ import pool from "./db.js";
 import { seatSearchSql, qualifyTables } from "./assistant-search.js";
 import express from "express";
 import { registerAssistant } from "./assistant.js";
+import { interpretLocally } from "./assistant-language.js";
 
 const fixture = `WITH library_floors AS (
   SELECT n::smallint AS floor_number, '{"entrance":{"pos":[0,0]}}'::jsonb AS layout FROM generate_series(3,4) n
@@ -45,7 +46,8 @@ try {
   const app = express();
   app.use(express.json());
   const testUser = (req, _res, next) => { req.user = { id: "test-only", isAdmin: false }; next(); };
-  registerAssistant(app, { pool: client, requireUser: testUser, requireAdministrator: (_req, res) => res.sendStatus(403) });
+  registerAssistant(app, { pool: client, requireUser: testUser, requireAdministrator: (_req, res) => res.sendStatus(403),
+    aiClient:{interpret:async text=>({parsed:interpretLocally(text),mode:"local"}),explain:async result=>result} });
   const server = await new Promise((resolve) => { const instance = app.listen(0, "127.0.0.1", () => resolve(instance)); });
   try {
     for (const message of ["Find 8 seats in one table", "Any table for 8?", "Find 5 seats on the fourth floor", "Find 100 seats together"]) {

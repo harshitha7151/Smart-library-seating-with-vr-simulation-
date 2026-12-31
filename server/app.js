@@ -14,6 +14,7 @@ import { registerLayoutAdminRoutes } from "./layout-admin.js";
 import { isAdministrator, verifyGoogleCredential } from "./google-auth.js";
 import { navigationStarts, routePlanner } from "./navigation.js";
 import { registerAssistant } from "./assistant.js";
+import { effectiveBookingStatus } from "./seat-status.js";
 import { findNavigationBooking } from "./navigation-booking.js";
 import { lanOnly, localWebOrigins } from "../shared/lan-access.js";
 import { productionWeb } from "./production-web.js";
@@ -141,16 +142,6 @@ export async function expireBookings() {
     await audit({ action: booking.status === "no_show" ? "booking.no_show" : "booking.completed", actorId: booking.user_id, entityType: "booking", entityId: booking.id, metadata: { seatId: booking.seat_id } });
   }
   return result.rowCount;
-}
-
-// Read endpoints must also work on a read-only connection. Mutating operations
-// still persist expiry through expireBookings before applying their changes.
-function effectiveBookingStatus(alias) {
-  return `CASE WHEN ${alias}.status = 'confirmed' AND ${alias}.checked_in_at IS NULL
-                    AND ${alias}.check_in_deadline <= now() THEN 'no_show'
-               WHEN ${alias}.status = 'confirmed' AND ${alias}.checked_in_at IS NOT NULL
-                    AND ${alias}.end_at <= now() THEN 'completed'
-               ELSE ${alias}.status END`;
 }
 
 function parseRange(query) {
