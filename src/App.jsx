@@ -190,7 +190,7 @@ function App() {
         <div><p className="tagline">A SIMPLE FLOW</p><h2>From map to seat.</h2><p>Reservations and check-in are confirmed by the server. The map cannot tell whether someone is physically sitting in a chair.</p></div>
         <ol><li><span>1</span>Choose a floor and explore its plan</li><li><span>2</span>Choose an available chair and time</li><li><span>3</span>Confirm your reservation</li><li><span>4</span>Check in before the deadline</li></ol>
       </section>
-      <footer><strong>SeatSpace</strong><span>Smart library seating management · RVCE Library, floors 3 and 4</span></footer>
+      <footer><strong>SeatSpace</strong><span>Smart library seating management · RVCE Library, floors 3 and 4</span><a href="/privacy.html">Privacy policy</a></footer>
     </div>
   );
 }
