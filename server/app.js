@@ -16,10 +16,13 @@ import { navigationStarts, routePlanner } from "./navigation.js";
 import { registerAssistant } from "./assistant.js";
 import { findNavigationBooking } from "./navigation-booking.js";
 import { lanOnly, localWebOrigins } from "../shared/lan-access.js";
+import { productionWeb } from "./production-web.js";
 
 const app = express();
 const sessionCookie = "seatspace_session";
-const configuredClientOrigin = process.env.CLIENT_ORIGIN || "http://localhost:5173";
+const production = process.env.NODE_ENV === "production";
+const configuredClientOrigin = process.env.CLIENT_ORIGIN ||
+  (production ? process.env.RENDER_EXTERNAL_URL : "http://localhost:5173");
 const allowedOrigins = new Set([configuredClientOrigin]);
 if (process.env.NODE_ENV !== "production") {
   for (const origin of localWebOrigins()) allowedOrigins.add(origin);
@@ -30,22 +33,46 @@ if (process.env.NODE_ENV !== "production") {
 }
 const cookieOptions = {
   httpOnly: true,
-  secure: process.env.COOKIE_SECURE === "true",
+  secure: production || process.env.COOKIE_SECURE === "true",
   sameSite: "lax",
   path: "/",
   maxAge: 1000 * 60 * 60 * 8,
 };
 
 app.disable("x-powered-by");
+// Render terminates TLS at its ingress. Trust the immediate proxy only.
+if (production && process.env.RENDER_EXTERNAL_URL) app.set("trust proxy", 1);
 if (process.env.NODE_ENV !== "production") app.use(lanOnly);
-app.use(helmet());
+app.use(helmet(production ? {
+  contentSecurityPolicy: {
+    directives: {
+      scriptSrc: ["'self'", "'unsafe-inline'", "'wasm-unsafe-eval'", "https://accounts.google.com", "https://apis.google.com"],
+      styleSrc: ["'self'", "'unsafe-inline'", "https://accounts.google.com"],
+      frameSrc: ["'self'", "https://accounts.google.com"],
+      connectSrc: ["'self'", "https://accounts.google.com", "https://*.googleapis.com"],
+      imgSrc: ["'self'", "data:", "blob:", "https://*.googleusercontent.com", "https://accounts.google.com"],
+      workerSrc: ["'self'", "blob:"],
+    },
+  },
+  crossOriginOpenerPolicy: { policy: "same-origin-allow-popups" },
+  referrerPolicy: { policy: "strict-origin-when-cross-origin" },
+} : undefined));
 app.use(cors({
   origin(origin, callback) {
     if (!origin || allowedOrigins.has(origin)) return callback(null, true);
-    return callback(new Error("This application origin is not allowed."));
+    return callback(Object.assign(new Error("This application origin is not allowed."), {
+      status: 403, code: "ORIGIN_NOT_ALLOWED",
+    }));
   },
   credentials: true,
 }));
+// Cookie-authenticated mutations must come from the deployed website.
+if (production) app.use("/api", (req, res, next) => {
+  if (!["GET", "HEAD", "OPTIONS"].includes(req.method) && req.get("origin") !== configuredClientOrigin) {
+    return res.status(403).json({ error: "This request origin is not allowed." });
+  }
+  return next();
+});
 app.use(express.json({ limit: "64kb" }));
 app.use(cookieParser());
 app.use("/api/auth", rateLimit({ skip: req => req.method === "GET" || req.method === "HEAD", windowMs: 15 * 60 * 1000, limit: 25, standardHeaders: "draft-8", legacyHeaders: false }));
@@ -62,7 +89,7 @@ async function audit(event) {
     await writeActivity(event);
     return true;
   } catch (error) {
-    console.error("MongoDB audit event was not stored:", error.message);
+    console.error("MongoDB audit event was not stored:", production ? (error.code || error.name || "Error") : error.message);
     return false;
   }
 }
@@ -114,6 +141,16 @@ export async function expireBookings() {
     await audit({ action: booking.status === "no_show" ? "booking.no_show" : "booking.completed", actorId: booking.user_id, entityType: "booking", entityId: booking.id, metadata: { seatId: booking.seat_id } });
   }
   return result.rowCount;
+}
+
+// Read endpoints must also work on a read-only connection. Mutating operations
+// still persist expiry through expireBookings before applying their changes.
+function effectiveBookingStatus(alias) {
+  return `CASE WHEN ${alias}.status = 'confirmed' AND ${alias}.checked_in_at IS NULL
+                    AND ${alias}.check_in_deadline <= now() THEN 'no_show'
+               WHEN ${alias}.status = 'confirmed' AND ${alias}.checked_in_at IS NOT NULL
+                    AND ${alias}.end_at <= now() THEN 'completed'
+               ELSE ${alias}.status END`;
 }
 
 function parseRange(query) {
@@ -321,31 +358,39 @@ app.get("/api/admin/database/schema", requireUser, requireAdministrator, async (
 });
 
 app.get("/api/admin/database/analytics", requireUser, requireAdministrator, async (_req, res) => {
+  const analyticsQuery = (sql) => pool.query(`WITH effective_bookings AS (
+    SELECT b.*, ${effectiveBookingStatus("b")} AS effective_status FROM bookings b
+  ) ${sql.replaceAll("FROM bookings b", "FROM effective_bookings b").replaceAll("b.status", "b.effective_status")}`);
   const [seats, daily, weekly, monthly, tables, zones, hours, totals, materialized] = await Promise.all([
-    pool.query(`SELECT status, count(*)::integer AS count FROM seat_availability_current WHERE floor_number = 3 GROUP BY status ORDER BY status`),
-    pool.query(`SELECT date_trunc('day', b.start_at)::date AS day, count(*)::integer AS reservations,
+    analyticsQuery(`SELECT CASE
+      WHEN EXISTS (SELECT FROM effective_bookings b WHERE b.seat_id=s.id AND b.effective_status='confirmed' AND b.checked_in_at IS NOT NULL AND b.start_at<=now() AND b.end_at>now()) THEN 'occupied'
+      WHEN EXISTS (SELECT FROM effective_bookings b WHERE b.seat_id=s.id AND b.effective_status='confirmed' AND b.start_at<=now() AND b.end_at>now()) THEN 'booked'
+      WHEN EXISTS (SELECT FROM seat_maintenance m WHERE m.seat_id=s.id AND m.start_at<=now() AND m.end_at>now()) THEN 'unavailable'
+      ELSE 'available' END AS status, count(*)::integer AS count
+      FROM seats s JOIN library_tables t ON t.id=s.table_id WHERE t.floor_number=3 GROUP BY status ORDER BY status`),
+    analyticsQuery(`SELECT date_trunc('day', b.start_at)::date AS day, count(*)::integer AS reservations,
       count(*) FILTER (WHERE b.status = 'cancelled')::integer AS cancelled
       FROM bookings b JOIN seats s ON s.id = b.seat_id JOIN library_tables t ON t.id = s.table_id
       WHERE t.floor_number = 3 AND b.start_at >= now() - interval '30 days' GROUP BY day ORDER BY day`),
-    pool.query(`SELECT date_trunc('week', b.start_at)::date AS week_start, count(*)::integer AS reservations
+    analyticsQuery(`SELECT date_trunc('week', b.start_at)::date AS week_start, count(*)::integer AS reservations
       FROM bookings b JOIN seats s ON s.id=b.seat_id JOIN library_tables t ON t.id=s.table_id
       WHERE t.floor_number=3 AND b.start_at >= now()-interval '12 weeks'
       GROUP BY week_start ORDER BY week_start`),
-    pool.query(`SELECT date_trunc('month', b.start_at)::date AS month_start, count(*)::integer AS reservations
+    analyticsQuery(`SELECT date_trunc('month', b.start_at)::date AS month_start, count(*)::integer AS reservations
       FROM bookings b JOIN seats s ON s.id=b.seat_id JOIN library_tables t ON t.id=s.table_id
       WHERE t.floor_number=3 AND b.start_at >= now()-interval '12 months'
       GROUP BY month_start ORDER BY month_start`),
-    pool.query(`SELECT s.table_id, count(*)::integer AS reservations FROM bookings b JOIN seats s ON s.id = b.seat_id
+    analyticsQuery(`SELECT s.table_id, count(*)::integer AS reservations FROM bookings b JOIN seats s ON s.id = b.seat_id
       JOIN library_tables t ON t.id = s.table_id WHERE t.floor_number = 3 AND b.status <> 'cancelled'
       GROUP BY s.table_id ORDER BY reservations DESC, s.table_id LIMIT 10`),
-    pool.query(`SELECT CASE WHEN t.outdoor THEN 'outdoor' ELSE 'indoor' END AS zone,
+    analyticsQuery(`SELECT CASE WHEN t.outdoor THEN 'outdoor' ELSE 'indoor' END AS zone,
       count(*)::integer AS reservations FROM bookings b JOIN seats s ON s.id=b.seat_id
       JOIN library_tables t ON t.id=s.table_id WHERE t.floor_number=3 AND b.status<>'cancelled'
       GROUP BY zone ORDER BY zone`),
-    pool.query(`SELECT extract(hour FROM b.start_at)::integer AS hour, count(*)::integer AS reservations
+    analyticsQuery(`SELECT extract(hour FROM b.start_at)::integer AS hour, count(*)::integer AS reservations
       FROM bookings b JOIN seats s ON s.id = b.seat_id JOIN library_tables t ON t.id = s.table_id
       WHERE t.floor_number = 3 AND b.status <> 'cancelled' GROUP BY hour ORDER BY hour`),
-    pool.query(`SELECT count(*)::integer AS total, count(*) FILTER (WHERE b.status = 'cancelled')::integer AS cancelled,
+    analyticsQuery(`SELECT count(*)::integer AS total, count(*) FILTER (WHERE b.status = 'cancelled')::integer AS cancelled,
       avg(extract(epoch FROM b.end_at - b.start_at) / 60)::numeric(10,1) AS average_minutes
       FROM bookings b JOIN seats s ON s.id = b.seat_id JOIN library_tables t ON t.id = s.table_id WHERE t.floor_number = 3`),
     pool.query(`SELECT max(reservation_date) AS latest_date, count(*)::integer AS rows FROM seat_usage_daily`),
@@ -401,17 +446,17 @@ app.get("/api/floors/:floorNumber/availability", async (req, res) => {
   if (![3, 4].includes(floorNumber)) return res.status(404).json({ error: "That library floor is not available." });
   const range = parseRange(req.query);
   if (!range) return res.status(400).json({ error: "Choose a valid time range of no more than four hours." });
-  await expireBookings();
   const result = await pool.query(
-    `SELECT s.id AS "seatId", t.id AS "tableId",
+    `WITH active_bookings AS (SELECT * FROM bookings b WHERE ${effectiveBookingStatus("b")} = 'confirmed')
+     SELECT s.id AS "seatId", t.id AS "tableId",
        CASE WHEN EXISTS (
-         SELECT 1 FROM bookings b WHERE b.seat_id = s.id AND b.status = 'confirmed'
+         SELECT 1 FROM active_bookings b WHERE b.seat_id = s.id
            AND b.checked_in_at IS NOT NULL
            AND b.start_at <= now() AND b.end_at > now()
            AND tstzrange(b.start_at, b.end_at, '[)') && tstzrange($1, $2, '[)')
        ) THEN 'occupied'
        WHEN EXISTS (
-         SELECT 1 FROM bookings b WHERE b.seat_id = s.id AND b.status = 'confirmed'
+         SELECT 1 FROM active_bookings b WHERE b.seat_id = s.id
            AND tstzrange(b.start_at, b.end_at, '[)') && tstzrange($1, $2, '[)')
        ) THEN 'booked'
        WHEN EXISTS (
@@ -427,15 +472,15 @@ app.get("/api/floors/:floorNumber/availability", async (req, res) => {
      FROM seats s JOIN library_tables t ON t.id = s.table_id
      LEFT JOIN LATERAL (
        SELECT b.start_at, b.end_at, b.checked_in_at
-       FROM bookings b
-       WHERE b.seat_id = s.id AND b.status = 'confirmed'
+       FROM active_bookings b
+       WHERE b.seat_id = s.id
          AND b.checked_in_at IS NOT NULL AND b.start_at <= now() AND b.end_at > now()
        ORDER BY b.start_at LIMIT 1
      ) current_booking ON true
      LEFT JOIN LATERAL (
        SELECT b.start_at, b.end_at, b.checked_in_at
-       FROM bookings b
-       WHERE b.seat_id = s.id AND b.status = 'confirmed'
+       FROM active_bookings b
+       WHERE b.seat_id = s.id
          AND tstzrange(b.start_at, b.end_at, '[)') && tstzrange($1, $2, '[)')
        ORDER BY b.start_at LIMIT 1
      ) range_booking ON true
@@ -568,14 +613,13 @@ app.get("/api/navigation/bookings/:id", requireUser, async (req, res) => {
 });
 
 app.get("/api/bookings/mine", requireUser, async (req, res) => {
-  await expireBookings();
   const result = await pool.query(
     `SELECT b.id, b.seat_id AS "seatId",
        COALESCE(b.booked_table_id,s.table_id) AS "tableId",
        COALESCE(b.booked_table_label,t.label) AS "tableLabel",
        'S' || s.seat_number AS "seatLabel",
        b.booked_floor_number AS "floorNumber", b.start_at AS "startAt", b.end_at AS "endAt",
-       b.check_in_deadline AS "checkInDeadline", b.checked_in_at AS "checkedInAt", b.checked_out_at AS "checkedOutAt", b.status
+       b.check_in_deadline AS "checkInDeadline", b.checked_in_at AS "checkedInAt", b.checked_out_at AS "checkedOutAt", ${effectiveBookingStatus("b")} AS status
      FROM bookings b JOIN seats s ON s.id = b.seat_id JOIN library_tables t ON t.id = s.table_id
      WHERE b.user_id = $1 ORDER BY b.start_at DESC LIMIT 100`,
     [req.user.id],
@@ -584,6 +628,7 @@ app.get("/api/bookings/mine", requireUser, async (req, res) => {
 });
 
 app.patch("/api/bookings/:id/cancel", requireUser, async (req, res) => {
+  await expireBookings();
   const result = await pool.query(
     `UPDATE bookings SET status = 'cancelled', cancelled_at = now()
      WHERE id = $1 AND user_id = $2 AND status = 'confirmed' AND checked_in_at IS NULL
@@ -596,6 +641,7 @@ app.patch("/api/bookings/:id/cancel", requireUser, async (req, res) => {
 });
 
 app.post("/api/bookings/:id/check-in", requireUser, async (req, res) => {
+  await expireBookings();
   const booking = await withTransaction(async (client) => {
     const found = await client.query(
       `SELECT id, user_id, status, start_at, check_in_deadline, checked_in_at
@@ -634,6 +680,7 @@ app.post("/api/bookings/:id/check-in", requireUser, async (req, res) => {
 });
 
 app.post("/api/bookings/:id/check-out", requireUser, async (req, res) => {
+  await expireBookings();
   const booking = await withTransaction(async (client) => {
     const found = await client.query(
       `SELECT id, user_id, status, checked_in_at FROM bookings WHERE id = $1 FOR UPDATE`,
@@ -659,14 +706,17 @@ app.post("/api/bookings/:id/check-out", requireUser, async (req, res) => {
   res.json({ booking });
 });
 
+if (production) app.use(productionWeb());
+
 app.use((_req, res) => res.status(404).json({ error: "That endpoint was not found." }));
 
 app.use((error, _req, res, _next) => {
+  if (error.type === "entity.parse.failed") return res.status(400).json({ error: "Invalid JSON request." });
   if (error instanceof z.ZodError) return res.status(400).json({ error: "Please check the submitted information.", fields: error.issues.map((issue) => ({ field: issue.path.join("."), message: issue.message })) });
   if (error.status && /^[A-Z][A-Z0-9_]+$/.test(error.code || "")) return res.status(error.status).json({ error: error.message, code: error.code });
   if (error.code === "23505") return res.status(409).json({ error: "That identifier or seat number is already in use." });
   if (error.code === "23503") return res.status(404).json({ error: "The requested seat or account could not be found." });
-  console.error("API request failed:", error.message);
+  console.error("API request failed:", production ? (error.code || error.name || "Error") : error.message);
   return res.status(error.status || 500).json({ error: error.status ? error.message : "The request could not be completed. Please try again." });
 });
 

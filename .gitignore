@@ -40,3 +40,4 @@ UnityVirtualLibraryBuildTemp/
 *.njsproj
 *.sln
 *.sw?
+.neon

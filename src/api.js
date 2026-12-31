@@ -1,5 +1,9 @@
+// The recommended deployment uses the same origin for React, Unity and the API.
+// Set at build time only when a separate API origin is deliberately configured.
+const apiOrigin = (import.meta.env?.VITE_API_ORIGIN || "").replace(/\/$/, "");
+
 export async function apiRequest(path, options = {}) {
-  const response = await fetch(path, {
+  const response = await fetch(`${apiOrigin}${path}`, {
     ...options,
     credentials: "include",
     headers: {
