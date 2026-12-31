@@ -34,7 +34,7 @@ public sealed class ProceduralLibraryGenerator : MonoBehaviour
     {
         var floors = EnvironmentChild("Floor areas");
         foreach (var zone in document.layout.zones ?? new FloorZone[0]) BuildFloorZone(floors, zone);
-        BuildWalls(EnvironmentChild("Walls"), document.layout.walls);
+        BuildWalls(EnvironmentChild("Walls"), document.layout.walls, document.layout.doors);
         BuildDoors(EnvironmentChild("Door frames"), document.layout.doors);
         BuildBoundaries(EnvironmentChild("Patio boundaries"), document.layout.patioBoundaries);
         BuildShelves(EnvironmentChild("Bookshelves"), document.layout.shelves);
@@ -171,17 +171,47 @@ public sealed class ProceduralLibraryGenerator : MonoBehaviour
             Cube(parent, "Patio tile seam", new Vector3(zone.x, 0.003f, z), new Vector3(zone.w, 0.006f, 0.012f), "patio-grout", grout, false);
     }
 
-    private void BuildWalls(Transform parent, WallSegment[] walls)
+    private void BuildWalls(Transform parent, WallSegment[] walls, DoorLayout[] doors)
     {
-        var color = new Color32(35, 35, 33, 255);
         foreach (var wall in walls ?? new WallSegment[0])
         {
             var start = new Vector2(wall.x1, -wall.z1);
             var end = new Vector2(wall.x2, -wall.z2);
             var delta = end - start;
-            var go = Cube(parent, "Wall", new Vector3((start.x + end.x) / 2f, 1.5f, (start.y + end.y) / 2f), new Vector3(delta.magnitude, 3f, 0.18f), "charcoal-wall", color);
-            go.transform.localRotation = Quaternion.Euler(0f, -Mathf.Atan2(delta.y, delta.x) * Mathf.Rad2Deg, 0f);
+            var length = delta.magnitude;
+            if (length < 0.001f) continue;
+            var axis = delta / length;
+            var openings = new List<Vector2>();
+            foreach (var door in doors ?? new DoorLayout[0])
+            {
+                // These recorded door centres sit inside continuous wall segments.
+                // Other doorways already have gaps in the source wall geometry.
+                if (door.id != "shelf-room" && door.id != "floor4-hod") continue;
+                if (door.width <= 0f || Mathf.Abs(axis.y) < 0.98f) continue;
+                var offset = new Vector2(door.x, -door.z) - start;
+                var along = Vector2.Dot(offset, axis);
+                if ((offset - axis * along).magnitude > 0.13f) continue;
+                var from = Mathf.Clamp(along - door.width / 2f, 0f, length);
+                var to = Mathf.Clamp(along + door.width / 2f, 0f, length);
+                if (to > from) openings.Add(new Vector2(from, to));
+            }
+            openings.Sort((a, b) => a.x.CompareTo(b.x));
+            var cursor = 0f;
+            foreach (var opening in openings)
+            {
+                if (opening.x > cursor) BuildWallPart(parent, start + axis * cursor, start + axis * opening.x);
+                cursor = Mathf.Max(cursor, opening.y);
+            }
+            if (cursor < length) BuildWallPart(parent, start + axis * cursor, end);
         }
+    }
+
+    private void BuildWallPart(Transform parent, Vector2 start, Vector2 end)
+    {
+        var delta = end - start;
+        var go = Cube(parent, "Wall", new Vector3((start.x + end.x) / 2f, 1.5f, (start.y + end.y) / 2f),
+            new Vector3(delta.magnitude, 3f, 0.18f), "charcoal-wall", new Color32(35, 35, 33, 255));
+        go.transform.localRotation = Quaternion.Euler(0f, -Mathf.Atan2(delta.y, delta.x) * Mathf.Rad2Deg, 0f);
     }
 
     private void BuildDoors(Transform parent, DoorLayout[] doors)
@@ -192,7 +222,7 @@ public sealed class ProceduralLibraryGenerator : MonoBehaviour
             var root = new GameObject("Door frame · " + door.id).transform;
             root.SetParent(parent, false);
             root.localPosition = new Vector3(door.x, 0f, -door.z);
-            var facesAlongZ = door.id.StartsWith("patio-door") || door.id == "shelf-room";
+            var facesAlongZ = door.id.StartsWith("patio-door") || door.id == "shelf-room" || door.id == "floor4-hod";
             root.localRotation = Quaternion.Euler(0f, facesAlongZ ? -90f : 0f, 0f);
             var postWidth = 0.10f;
             Cube(root, "Left jamb", new Vector3(-door.width / 2f, 1.0f, 0f), new Vector3(postWidth, 2f, 0.16f), "door-frame", frame);

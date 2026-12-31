@@ -14,6 +14,20 @@ public sealed class SeatSpacePlayerController : MonoBehaviour
 
     private CharacterController controller;
     private float pitch;
+    private Vector3 virtualMovement;
+
+    public void SetVirtualMovement(float strafe, float forward, float turn)
+    {
+        virtualMovement = new Vector3(Mathf.Clamp(strafe, -1f, 1f), Mathf.Clamp(forward, -1f, 1f), Mathf.Clamp(turn, -1f, 1f));
+    }
+
+    public void AddVirtualLook(float horizontal, float vertical)
+    {
+        if (viewCamera == null || !allowMouseLook) return;
+        transform.Rotate(0f, Mathf.Clamp(horizontal, -100f, 100f) * 0.16f, 0f);
+        pitch = Mathf.Clamp(pitch + Mathf.Clamp(vertical, -100f, 100f) * 0.16f, -80f, 80f);
+        viewCamera.transform.localRotation = Quaternion.Euler(pitch, 0f, 0f);
+    }
 
     private void Awake()
     {
@@ -27,7 +41,7 @@ public sealed class SeatSpacePlayerController : MonoBehaviour
         var direction = Vector3.zero;
         if (keyboardInputEnabled)
         {
-            var turn = (Input.GetKey(KeyCode.E) ? 1 : 0) - (Input.GetKey(KeyCode.Q) ? 1 : 0);
+            var turn = (Input.GetKey(KeyCode.E) ? 1 : 0) - (Input.GetKey(KeyCode.Q) ? 1 : 0) + virtualMovement.z;
             if (turn != 0) transform.RotateAround(viewCamera.transform.position, Vector3.up, turn * 85f * Time.deltaTime);
             var forward = viewCamera.transform.forward;
             forward.y = 0f;
@@ -39,6 +53,7 @@ public sealed class SeatSpacePlayerController : MonoBehaviour
             if (Input.GetKey(KeyCode.S) || Input.GetKey(KeyCode.DownArrow)) direction -= forward;
             if (Input.GetKey(KeyCode.D) || Input.GetKey(KeyCode.RightArrow)) direction += right;
             if (Input.GetKey(KeyCode.A) || Input.GetKey(KeyCode.LeftArrow)) direction -= right;
+            direction += right * virtualMovement.x + forward * virtualMovement.y;
         }
         direction.y = 0f;
         if (direction.sqrMagnitude > 1f) direction.Normalize();

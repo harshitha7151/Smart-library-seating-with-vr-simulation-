@@ -56,6 +56,11 @@ public sealed class SeatSpaceRuntime : MonoBehaviour
     private string currentLayoutVersion;
     private const float PanelWidth = 360f;
 #if UNITY_WEBGL && !UNITY_EDITOR
+    private Rect floorPickerRect;
+    private Rect compactPanelRect;
+    private Vector2 compactScroll;
+#endif
+#if UNITY_WEBGL && !UNITY_EDITOR
     [DllImport("__Internal")]
     private static extern void SeatSpaceAnnounceLayoutBridge();
     [DllImport("__Internal")]
@@ -434,7 +439,12 @@ public sealed class SeatSpaceRuntime : MonoBehaviour
         // Use F1 for the SeatSpace HUD toggle to avoid overlapping controls.
         if (Input.GetKeyDown(KeyCode.F1)) hudVisible = !hudVisible;
         if (simulatedVrVisible || !Input.GetMouseButtonDown(0) || viewCamera == null || generator == null) return;
+#if UNITY_WEBGL && !UNITY_EDITOR
+        var pointer = new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y);
+        if (hudVisible && (floorPickerRect.Contains(pointer) || compactPanelRect.Contains(pointer))) return;
+#else
         if (hudVisible && Input.mousePosition.x > Screen.width - PanelWidth - 24f) return;
+#endif
         var ray = viewCamera.ScreenPointToRay(Input.mousePosition);
         if (!Physics.Raycast(ray, out var hit, 80f)) return;
         var seat = hit.collider.GetComponentInParent<SeatInteractable>();
@@ -470,8 +480,37 @@ public sealed class SeatSpaceRuntime : MonoBehaviour
         if (seat != null && seat.CanSelect) SelectSeat(seat);
     }
 
+    // WebGL touch controls call these methods directly; synthetic keyboard and
+    // mouse events are not consistently delivered to Unity on mobile browsers.
+    public void SetVirtualWalkInput(string value)
+    {
+        var parts = (value ?? "").Split(',');
+        if (parts.Length != 3 || !TryVirtualNumber(parts[0], out var x) ||
+            !TryVirtualNumber(parts[1], out var z) || !TryVirtualNumber(parts[2], out var turn)) return;
+        if (player != null) player.SetVirtualMovement(x, z, turn);
+        if (xrPlayer != null) xrPlayer.SetVirtualMovement(x, z, turn);
+    }
+
+    public void AddVirtualLookInput(string value)
+    {
+        var parts = (value ?? "").Split(',');
+        if (parts.Length != 2 || !TryVirtualNumber(parts[0], out var x) || !TryVirtualNumber(parts[1], out var y)) return;
+        if (player != null && player.enabled) player.AddVirtualLook(x, y);
+        if (xrPlayer != null && xrPlayer.enabled) xrPlayer.AddVirtualLook(x, y);
+    }
+
+    private static bool TryVirtualNumber(string value, out float number)
+    {
+        return float.TryParse(value, System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture, out number) && !float.IsNaN(number) && !float.IsInfinity(number);
+    }
+
     private void OnGUI()
     {
+#if UNITY_WEBGL && !UNITY_EDITOR
+        DrawCompactWebGLGui();
+        return;
+#else
         if (!hudVisible)
         {
             if (player != null) player.keyboardInputEnabled = true;
@@ -644,7 +683,116 @@ public sealed class SeatSpaceRuntime : MonoBehaviour
         var canMove = string.IsNullOrEmpty(focusedControl) || !focusedControl.StartsWith("SeatSpaceInput", StringComparison.Ordinal);
         if (player != null) player.keyboardInputEnabled = canMove;
         if (xrPlayer != null) xrPlayer.keyboardInputEnabled = canMove;
+#endif
     }
+
+#if UNITY_WEBGL && !UNITY_EDITOR
+    // The WebGL player uses a small floor selector and a temporary, scrollable
+    // booking card. The full desktop Editor HUD remains available for debugging.
+    private void DrawCompactWebGLGui()
+    {
+        floorPickerRect = new Rect(0, 0, 0, 0);
+        compactPanelRect = new Rect(0, 0, 0, 0);
+        if (player != null) player.keyboardInputEnabled = true;
+        if (xrPlayer != null) xrPlayer.keyboardInputEnabled = true;
+        if (!hudVisible || api == null) return;
+
+        var buttonStyle = new GUIStyle(GUI.skin.button) { fontSize = 16 };
+        var width = Mathf.Min(300f, Screen.width - 24f);
+        floorPickerRect = new Rect((Screen.width - width) / 2f, 8f, width, 44f);
+        var half = width / 2f;
+        var previousColor = GUI.backgroundColor;
+        GUI.backgroundColor = activeFloorNumber == 3 ? new Color(0.45f, 0.85f, 0.68f) : Color.white;
+        if (GUI.Button(new Rect(floorPickerRect.x, 8f, half - 2f, 44f), "3rd floor", buttonStyle))
+        { SelectSeat(null); api.SetFloor(3); }
+        GUI.backgroundColor = activeFloorNumber == 4 ? new Color(0.45f, 0.85f, 0.68f) : Color.white;
+        if (GUI.Button(new Rect(floorPickerRect.x + half + 2f, 8f, half - 2f, 44f), "4th floor", buttonStyle))
+        { SelectSeat(null); api.SetFloor(4); }
+        GUI.backgroundColor = previousColor;
+
+        var hasRoute = navigationRoute != null && navigationRoute.floorNumber == activeFloorNumber;
+        if (selectedSeat == null && !hasRoute) return;
+        var panelWidth = Mathf.Min(390f, Screen.width - 20f);
+        var panelHeight = Mathf.Min(440f, Screen.height - 68f);
+        if (panelHeight < 70f) return;
+        compactPanelRect = new Rect((Screen.width - panelWidth) / 2f, 60f, panelWidth, panelHeight);
+        GUILayout.BeginArea(compactPanelRect, GUI.skin.box);
+        compactScroll = GUILayout.BeginScrollView(compactScroll);
+        if (selectedSeat != null)
+        {
+            GUILayout.Label("Seat " + selectedSeat.SeatId, HeaderStyle());
+            GUILayout.Label("Table " + selectedSeat.TableId + " · " + (activeFloorNumber == 3 ? "3rd" : "4th") + " floor", BodyStyle());
+            GUILayout.Label(StatusLabel(selectedSeat.Status), BodyStyle());
+            var owned = FindOwnedBooking(selectedSeat.SeatId);
+            if (owned != null)
+            {
+                GUILayout.Label("Your reservation: " + FormatRange(owned.startAt, owned.endAt), BodyStyle());
+                if (CanCancel(owned) && confirmCancelBookingId != owned.id && GUILayout.Button("Cancel my reservation", buttonStyle))
+                    confirmCancelBookingId = owned.id;
+                if (confirmCancelBookingId == owned.id)
+                {
+                    GUILayout.Label("Cancel this reservation?", BodyStyle());
+                    if (GUILayout.Button("Confirm cancellation", buttonStyle)) { api.CancelBooking(owned.id); confirmCancelBookingId = null; }
+                    if (GUILayout.Button("Keep reservation", buttonStyle)) confirmCancelBookingId = null;
+                }
+            }
+            GUILayout.Label("Start time (local · YYYY-MM-DD HH:MM)", BodyStyle());
+            GUI.SetNextControlName("SeatSpaceInputBookingStart");
+            bookingStartInput = GUILayout.TextField(bookingStartInput ?? "", GUILayout.Height(34f));
+            var duration = GUILayout.SelectionGrid(bookingDurationIndex, new[] { "30m", "1h", "2h", "3h", "4h" }, 3);
+            if (duration != bookingDurationIndex) { bookingDurationIndex = duration; RefreshSeats(); }
+            if (GUILayout.Button("Check availability", buttonStyle))
+            {
+                if (TryGetBookingRange(out var checkStart, out var checkEnd)) api.RefreshAvailability(checkStart, checkEnd);
+                else statusMessage = "Enter a valid future date and time.";
+            }
+            var checkedWindow = TryGetBookingRange(out var start, out var end)
+                && Math.Abs((loadedAvailabilityStart - start).TotalSeconds) < 1
+                && Math.Abs((loadedAvailabilityEnd - end).TotalSeconds) < 1;
+            GUI.enabled = !api.IsBusy && api.IsAuthenticated && selectedSeat.Status == "available" && checkedWindow;
+            if (GUILayout.Button("Book this seat", buttonStyle)) api.BookSeat(selectedSeat.SeatId, start, end);
+            GUI.enabled = true;
+            if (!api.IsAuthenticated)
+            {
+                GUILayout.Label("Sign in on the SeatSpace website to book.", BodyStyle());
+            }
+            else if (!checkedWindow) GUILayout.Label("Check availability for your chosen time.", BodyStyle());
+            GUILayout.Label(statusMessage, BodyStyle());
+            if (GUILayout.Button("Close seat details", buttonStyle)) { SelectSeat(null); compactScroll = Vector2.zero; }
+        }
+        if (hasRoute)
+        {
+            GUILayout.Label("Booked seat route · " + navigationRoute.seatId, HeaderStyle());
+            if (!navigationStarted)
+            {
+                GUILayout.Label("Walk to " + navigationRoute.startLabel + " and confirm your starting point.", BodyStyle());
+                if (hasBuiltLayout && currentLayoutVersion == navigationRoute.layoutVersion && GUILayout.Button("Confirm starting point", buttonStyle))
+                { navigationStarted = true; DrawRoute(); }
+            }
+            else if (navigationRoute.steps != null && navigationStep < navigationRoute.steps.Length)
+            {
+                var step = navigationRoute.steps[navigationStep];
+                GUILayout.Label(step.instruction + " · " + step.distance.ToString("0.0") + " m", BodyStyle());
+                if (!navigationTurnApplied && Mathf.Abs(step.turnDegrees) >= 20f && GUILayout.Button(step.instruction, buttonStyle))
+                {
+                    var root = simulatedVrVisible && xrRig != null ? xrRig.transform : player.transform;
+                    root.Rotate(Vector3.up, step.turnDegrees, Space.World);
+                    navigationTurnApplied = true;
+                }
+                if (GUILayout.Button("Next instruction", buttonStyle)) { navigationStep++; navigationTurnApplied = false; }
+            }
+            else GUILayout.Label("Look for the marked seat.", BodyStyle());
+            if (GUILayout.Button("Stop navigation", buttonStyle))
+            { navigationRoute = null; navigationBookingId = null; navigationStarted = false; ClearRouteVisual(); }
+        }
+        GUILayout.EndScrollView();
+        GUILayout.EndArea();
+        var focused = GUI.GetNameOfFocusedControl();
+        var canMove = string.IsNullOrEmpty(focused) || !focused.StartsWith("SeatSpaceInput", StringComparison.Ordinal);
+        if (player != null) player.keyboardInputEnabled = canMove;
+        if (xrPlayer != null) xrPlayer.keyboardInputEnabled = canMove;
+    }
+#endif
 
     private static bool CanCancel(SeatSpaceBooking booking)
     {
@@ -778,7 +926,9 @@ public sealed class SeatSpaceRuntime : MonoBehaviour
 
             xrSimulator = Instantiate(simulatorPrefab);
             foreach (var seat in generator.Seats) seat.ConfigureXRInteraction(true, SelectSeatFromXR);
+#if !UNITY_WEBGL || UNITY_EDITOR
             if (xrCamera != null) CreateXRSeatPanel(xrCamera.transform);
+#endif
             simulatedVrVisible = true;
             statusMessage = "XR simulator active. Aim with the simulated controller ray and select an available seat.";
             return;

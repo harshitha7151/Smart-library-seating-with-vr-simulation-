@@ -20,23 +20,21 @@
       #unity-fullscreen { position: absolute; right: 14px; bottom: 14px; z-index: 2; border: 1px solid #ffffff4d; border-radius: 8px; padding: 8px 11px; color: white; background: #111827cc; cursor: pointer; }
       #unity-error { z-index: 4; color: #fee2e2; background: #290d12f2; }
       #unity-error strong { font-size: 20px; }
-      #walk-controls {position:absolute;left:10px;bottom:10px;z-index:2;background:#102820ed;border-radius:12px;padding:10px;color:white;font-size:13px;max-width:calc(100% - 20px)}
+      #walk-controls {display:none;position:absolute;left:10px;bottom:10px;z-index:2;background:#102820ed;border-radius:12px;padding:10px;color:white;font-size:13px;max-width:calc(100% - 20px)}
       #walk-controls summary {cursor:pointer;font-weight:600}
       #walk-controls section {display:grid;grid-template-columns:repeat(3,44px) minmax(64px,100px);gap:4px;margin-top:8px;touch-action:none;user-select:none}
       #walk-controls button,#walk-controls span {display:grid;place-items:center;background:#254a40;color:white;border:1px solid #ffffff40;border-radius:8px;height:42px;font-size:20px;cursor:pointer}
       #walk-controls button:active {background:#087759}
       #walk-controls span {grid-area:1/4/3/5;height:auto;font-size:13px;text-align:center;cursor:grab}
       #touch-help { display: none; }
-      #mobile-floors { display: none; }
       @media (pointer: coarse), (max-width: 700px) {
-        #unity-canvas { width: 100%; height: auto; max-height: 100%; aspect-ratio: 8 / 5; touch-action: none; }
-        #mobile-floors:not([hidden]) { position: absolute; top: 8px; left: 8px; z-index: 2; display: flex; gap: 6px; }
-        #mobile-floors button { min-height: 44px; padding: 8px 14px; border: 1px solid #ffffff65; border-radius: 8px; background: #173b32; color: white; font: inherit; }
+        #unity-canvas { width: 100%; height: 100%; touch-action: none; }
+        #walk-controls:not([hidden]) { display: block; }
         #walk-controls { bottom: 8px; left: 8px; padding: 8px; }
         #walk-controls button { height: 46px; }
         #walk-keys-label { display: none !important; }
         #touch-help { display: block; margin-top: 6px; max-width: 240px; }
-        #unity-fullscreen { top: 8px; bottom: auto; right: 8px; min-height: 44px; }
+        #unity-fullscreen { top: auto; bottom: 8px; right: 8px; min-height: 44px; }
       }
     </style>
     <script src="/unity-controls.js"></script>
@@ -44,10 +42,6 @@
   <body>
     <div id="unity-container">
       <canvas id="unity-canvas" width="960" height="600" tabindex="-1"></canvas>
-      <nav id="mobile-floors" aria-label="Open library floor" hidden>
-        <button type="button" data-floor="3">3rd floor</button>
-        <button type="button" data-floor="4">4th floor</button>
-      </nav>
       <details id="walk-controls" hidden open>
         <summary>Walk &amp; turn · Hold to move</summary>
         <section>
@@ -133,7 +127,7 @@
 
       const config = {
         devicePixelRatio: 1,
-        matchWebGLToCanvasSize: !(window.matchMedia?.("(pointer: coarse)")?.matches || window.innerWidth <= 700),
+        matchWebGLToCanvasSize: true,
         arguments: [],
         dataUrl: "/unity/Build/unity.data.br",
         frameworkUrl: "/unity/Build/unity.framework.js.br",
@@ -156,14 +150,7 @@
           unityInstance = instance;
           loading.hidden = true;
           fullscreen.hidden = false;
-          enableLibraryControls(canvas);
-          const floorControls = document.querySelector("#mobile-floors");
-          floorControls.hidden = false;
-          floorControls.addEventListener("click", (event) => {
-            const floor = Number(event.target.closest("[data-floor]")?.dataset.floor);
-            if (floor === 3 || floor === 4)
-              instance.SendMessage("SeatSpace Virtual Library", "SetFloor", floor);
-          });
+          enableLibraryControls(canvas, instance);
           fullscreen.addEventListener("click", () => {
             const container = canvas.parentElement;
             if (!container.requestFullscreen) return instance.SetFullscreen(1);

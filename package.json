@@ -9,7 +9,7 @@
     "build": "vite build",
     "lint": "oxlint src server scripts vite.config.js",
     "preview": "vite preview",
-    "test": "node --test server/admin-login.test.js scripts/export-unity-layout.test.js scripts/unity-layout-bridge.test.js scripts/unity-http-bridge.test.js server/assistant-search.test.js server/assistant-conversation.test.js server/assistant-responses.test.js server/gemini-assistant.test.js server/lifecycle.test.js server/validation.test.js server/google-auth.test.js server/navigation.test.js server/production-web.test.js src/AssistantPage.test.js src/scene3DData.test.js src/booked-route.test.js shared/lan-access.test.js",
+    "test": "node --test server/admin-login.test.js scripts/export-unity-layout.test.js scripts/unity-layout-bridge.test.js scripts/unity-http-bridge.test.js scripts/unity-touch-controls.test.js server/assistant-search.test.js server/assistant-conversation.test.js server/assistant-responses.test.js server/gemini-assistant.test.js server/lifecycle.test.js server/validation.test.js server/google-auth.test.js server/navigation.test.js server/production-web.test.js src/AssistantPage.test.js src/scene3DData.test.js src/booked-route.test.js shared/lan-access.test.js",
     "test:assistant-db": "node server/assistant-search.integration.js",
     "test:navigation-db": "node server/navigation.integration.js",
     "server": "node server/index.js",
