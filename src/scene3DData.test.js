@@ -63,16 +63,16 @@ test("garden tables have eight separate chairs around their long sides", () => {
   }
 });
 
-test("the washroom partition reaches the T14 row and doors remain represented", () => {
-  // Wall extended from pixel y=355 → y=400 so it reaches past T14 (centre y=375, south edge y=399)
+test("the marked table-side partition is open and entrance doors remain represented", () => {
+  // The partition at x=608 was removed at the user's request.
   const x = (608 - 680) / 50;
   const zStart = (181 - 400) / 50;
   const zEnd   = (400 - 400) / 50;   // 0.0 — extended endpoint past T14
   assert.ok(
-    layout.floor3.wallSegments.some(
+    !layout.floor3.wallSegments.some(
       (wall) => wall.x1 === x && wall.x2 === x && wall.z1 === zStart && wall.z2 === zEnd,
     ),
-    `Expected a vertical wall at world-x=${x} from z=${zStart} to z=${zEnd} (pixel x=608, y=181→400)`,
+    `The marked wall at world-x=${x} should be absent`,
   );
   assert.ok(layout.floor3.doors.some(({ id }) => id === "entry-left"));
   assert.ok(layout.floor3.doors.some(({ id }) => id === "entry-right"));
@@ -104,10 +104,12 @@ test("adding the fourth-floor layout leaves the approved third-floor counts and 
   assert.equal(layout.floor4.tables.some(({ id }) => layout.floor3.tables.some((existing) => existing.id === id)), false);
 });
 
-test("third-floor reception opens into the corridor without removing its end wall", () => {
+test("third-floor reception and table rows open into the hall", () => {
   const near = (a, b) => Math.abs(a - b) < 1e-6;
   assert.ok(!layout.floor3.wallSegments.some((w) => near(w.x1, 1.24) && near(w.x2, 1.24)
     && near(w.z1, 1.56) && near(w.z2, 7.58)));
+  assert.ok(!layout.floor3.wallSegments.some((w) => near(w.x1, -1.44) && near(w.x2, -1.44)
+    && near(w.z1, -4.38) && near(w.z2, 0)));
   assert.ok(layout.floor3.wallSegments.some((w) => near(w.x1, 1.24) && near(w.z1, 7.58)
     && near(w.x2, 2.7) && near(w.z2, 7.58)));
 });
