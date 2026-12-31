@@ -103,3 +103,11 @@ test("adding the fourth-floor layout leaves the approved third-floor counts and 
   assert.ok(layout.floor3.tables.some(({ id }) => id === "T20"));
   assert.equal(layout.floor4.tables.some(({ id }) => layout.floor3.tables.some((existing) => existing.id === id)), false);
 });
+
+test("third-floor reception opens into the corridor without removing its end wall", () => {
+  const near = (a, b) => Math.abs(a - b) < 1e-6;
+  assert.ok(!layout.floor3.wallSegments.some((w) => near(w.x1, 1.24) && near(w.x2, 1.24)
+    && near(w.z1, 1.56) && near(w.z2, 7.58)));
+  assert.ok(layout.floor3.wallSegments.some((w) => near(w.x1, 1.24) && near(w.z1, 7.58)
+    && near(w.x2, 2.7) && near(w.z2, 7.58)));
+});
