@@ -3,6 +3,7 @@ import { requestedClockRange, matchesClock, requestedDay, matchesDay } from "../
 import { contextSchema, resolveReferences } from "./assistant-language.js";
 import { createGeminiClient } from "./gemini-assistant.js";
 import { readOnlyTools } from "./assistant-tools.js";
+import { detectBookingAnalytics, analyticsPlanSchema, runBookingAnalytics } from "./booking-analytics.js";
 
 const gemini = createGeminiClient();
 
@@ -64,7 +65,7 @@ export async function searchNeverBookedSeats(pool,{floor,table,seat,now}) {
 function makeContext(parsed, data) {
   let results = [];
   if (data.kind === "table-search") results = (data.tables || []).map(t => ({ table:t.tableId, seat:null, floor:t.floorNumber }));
-  else if (["status", "seats", "book"].includes(data.kind)) results = (data.seats || []).map(s => ({ table:s.tableId, seat:s.seatId, floor:s.floorNumber }));
+  else if (["status", "seats", "book", "seat-history"].includes(data.kind)) results = (data.seats || []).map(s => ({ table:s.tableId, seat:s.seatId, floor:s.floorNumber }));
   else if (data.kind === "locate") results = (data.tables || []).map(t => ({ table:t.tableId, seat:null, floor:t.floorNumber }));
   const first = results.length === 1 ? results[0] : null;
   const lastSearch = ["search","status"].includes(parsed.intent) && ["table-search","status","seats"].includes(data.kind)
@@ -74,14 +75,14 @@ function makeContext(parsed, data) {
     results: results.slice(0,1000),lastSearch };
 }
 
-export async function answerQuestion({ text, body, user, pool, now = new Date(), interpret = gemini.interpret, converse = gemini.converse }) {
+export async function answerQuestion({ text, body, user, pool, now = new Date(), interpret = gemini.interpret, converse = gemini.converse, planAnalytics = gemini.planAnalytics }) {
   const context = contextSchema.parse(body.context || {});
   const { parsed: original, mode } = await interpret(text, context);
   const finish = (data, parsed = original) => {
     const next=makeContext(parsed,data);
     if (context.chat?.length) next.chat=context.chat;
     if (data.responseMode) next.chat=[...(context.chat || []),{question:text,answer:data.message.slice(0,4000)}].slice(-4);
-    if (!["table-search","status","seats","book","locate"].includes(data.kind)) {
+    if (!["table-search","status","seats","book","locate","seat-history"].includes(data.kind)) {
       next.results=context.results || []; next.table=context.table || null; next.seat=context.seat || null;
       next.floor=parsed.floor || context.floor || null;
       next.lastSearch=context.lastSearch;
@@ -90,6 +91,17 @@ export async function answerQuestion({ text, body, user, pool, now = new Date(),
   };
   const clarify = message => finish({ kind:"clarify", message });
   if (original.floor !== null && ![3,4].includes(original.floor)) return clarify("SeatSpace currently supports floors 3 and 4.");
+  // Re-evaluate the question on the server. Model output and client context cannot
+  // supply SQL, identities, date boundaries or an unrecognized metric.
+  const analytics = detectBookingAnalytics(text,now);
+  if (analytics) {
+    const parsedPlan=analyticsPlanSchema.safeParse(analytics);
+    if (analytics.unsupportedDate || !parsedPlan.success) return clarify("Please specify a valid calendar date or date range, such as 2026-12-01 to 2026-12-07.");
+    const tool=planAnalytics ? await planAnalytics(text,parsedPlan.data) : {mode:"fallback"};
+    const result=await runBookingAnalytics(pool,parsedPlan.data);
+    return finish({...result,analyticsMode:tool.mode}, {...original,intent:"analytics",topic:"analytics",floor:parsedPlan.data.floor});
+  }
+  if (original.intent==="analytics") return clarify("Which booking count or seat history would you like to see?");
   const resolved = resolveReferences(original, context, text);
   if (resolved.clarification) return clarify(resolved.clarification);
   const p = resolved.parsed;
@@ -211,7 +223,7 @@ export function registerAssistant(app,{pool,requireUser,requireAdministrator,aiC
     const text=typeof req.body?.message==="string" ? req.body.message.trim() : "";
     if (!text || text.length>500 || JSON.stringify(req.body || {}).length>48000 || !contextSchema.safeParse(req.body.context || {}).success) return res.status(400).json({error:"Enter a question of up to 500 characters and valid conversation context."});
     try {
-      const result=await answerQuestion({text,body:req.body,user:req.user,pool,interpret:aiClient.interpret,converse:aiClient.converse || (()=>null)});
+      const result=await answerQuestion({text,body:req.body,user:req.user,pool,interpret:aiClient.interpret,converse:aiClient.converse || (()=>null),planAnalytics:aiClient.planAnalytics || (()=>({mode:"fallback"}))});
       if (result.forbidden) return res.status(403).json({error:"Only administrators can request layout changes."});
       return res.json(await aiClient.explain(result));
     } catch { return res.status(503).json({error:"Library data could not be checked right now. Please try again shortly."}); }

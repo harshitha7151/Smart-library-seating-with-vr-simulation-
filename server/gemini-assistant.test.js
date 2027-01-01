@@ -121,5 +121,5 @@ test("Gemini cannot turn a never-booked request into current booked status",asyn
   const local=interpretLocally(question);
   const client=createGeminiClient({key:"test",fetcher:async()=>response({...local,topic:"booked"})});
   const result=await client.interpret(question);
-  assert.equal(result.parsed.topic,"never-booked");assert.equal(result.parsed.floor,4);
+  assert.equal(result.parsed.topic,"analytics");assert.equal(result.parsed.floor,4);
 });

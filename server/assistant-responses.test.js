@@ -4,6 +4,7 @@ import { answerQuestion } from "./assistant.js";
 import { interpretLocally } from "./assistant-language.js";
 import { seatStatusSql } from "./seat-status.js";
 import { seatSearchSql } from "./assistant-search.js";
+import { bookingAnalyticsSql } from "./booking-analytics.js";
 
 // Deterministic fixtures for response contracts. Real SQL is tested separately in
 // assistant-status.integration.js in a read-only transaction.
@@ -14,6 +15,7 @@ const rows = [[3,"T5",8,8],[3,"T6",10,6],[4,"T5",4,4],[4,"T7",4,4]].flatMap(([fl
     floorNumber:floor,number:i+1,status:i<available ? "available" : i===available ? "booked" : "unavailable",
     position:{x:i,z:floor},outdoor:false,tablePosition:[0,0]})));
 const pool = {async query(sql,args) {
+  if(sql===bookingAnalyticsSql) return {rows:[{total:1,booking_count:1,seat_count:1,student_count:1}]};
   if(sql===seatStatusSql) return {rows:rows.filter(r=>!args[2] || r.floorNumber===args[2])};
   if(sql===seatSearchSql) {
     const [, ,floor,tables,count]=args;
@@ -58,7 +60,7 @@ const cases = [
   ["Show booked seats","status",/matching seats/],["Show booked seats on floor 4","status",/No seats/],
   ["Show occupied seats","status",/No seats/],["Show seats under maintenance","status",/matching seats/],
   ["Which seats are unavailable?","status",/matching seats/],["Show available and booked seats separately","status",/matching seats/],
-  ["Which tables have booked seats?","status",/matching seats/],["How many seats are booked right now?","status",/matching seats/],
+  ["Which tables have booked seats?","status",/matching seats/],["How many seats are booked right now?","text",/1 booking records/],
   ["Is T5-S3 booked on floor 3?","status",/matching seat status/],["Is T6-S8 available on floor 3?","status",/Seat status/],
   ["Is T5-S99 booked?","status",/not found/],["Show my current booking","bookings",/no active/],
   ["Cancel my booking","cancel",/no active/],["Where is my booked seat?","navigate",/no active/],

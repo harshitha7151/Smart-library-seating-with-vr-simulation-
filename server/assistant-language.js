@@ -1,8 +1,9 @@
 import { z } from "zod";
+import { detectBookingAnalytics } from "./booking-analytics.js";
 
 // A bounded semantic representation. Neither a model nor a client can supply SQL or an identity.
-const intents = ["search", "status", "locate", "info", "help", "chat", "book", "cancel", "bookings", "navigate", "admin", "clarify"];
-const topics = ["availability", "booked", "never-booked", "occupied", "unavailable", "maintenance", "all-status", "counts", "floors", "facilities", "entrance", "outdoors", "booking", "cancel", "check-in", "booking-problem", "navigation", "floor-switch", "capabilities", "identity", "greeting", "thanks", "study", "general"];
+const intents = ["search", "status", "analytics", "locate", "info", "help", "chat", "book", "cancel", "bookings", "navigate", "admin", "clarify"];
+const topics = ["availability", "booked", "never-booked", "analytics", "occupied", "unavailable", "maintenance", "all-status", "counts", "floors", "facilities", "entrance", "outdoors", "booking", "cancel", "check-in", "booking-problem", "navigation", "floor-switch", "capabilities", "identity", "greeting", "thanks", "study", "general"];
 export const representation = z.object({
   intent: z.enum(intents), topic: z.enum(topics), floor: z.number().int().min(1).max(99).nullable(),
   table: z.string().regex(/^T\d{1,4}$/).nullable(), seat: z.number().int().min(1).max(999).nullable(),
@@ -56,7 +57,8 @@ export function interpretLocally(text) {
     : /\b(window|charging|socket)\b/.test(q) ? "unrecorded" : null;
   const questionHow = /\b(how|why|what happens|what if|don't understand|do not understand|confused)\b/.test(q);
   let intent = "clarify", topic = "general";
-  if (/\b(seats?|tables?|places?|ones?|s\d+|t\d+)\b/.test(q) && /\b(never\s+(?:been\s+)?(?:booked|reserved|used)|(?:zero|no|without|no previous)\s+(?:booking|bookings|reservation|reservations)(?:\s+history)?|(?:not|haven't|hasn't)\s+ever\s+(?:been\s+)?(?:booked|reserved))\b/.test(q)) { intent = "status"; topic = "never-booked"; }
+  if (detectBookingAnalytics(text)) { intent = "analytics"; topic = "analytics"; }
+  else if (/\b(seats?|tables?|places?|ones?|s\d+|t\d+)\b/.test(q) && /\b(never\s+(?:been\s+)?(?:booked|reserved|used)|(?:zero|no|without|no previous)\s+(?:booking|bookings|reservation|reservations)(?:\s+history)?|(?:not|haven't|hasn't)\s+ever\s+(?:been\s+)?(?:booked|reserved))\b/.test(q)) { intent = "status"; topic = "never-booked"; }
   else if (/\b(hash table|database table|periodic table|table in sql|table in python)\b/.test(q) && !/\b(seatspace|library|booking|floor)\b/.test(q)) { intent = "chat"; topic = "general"; }
   else if (/\b(add|move|deactivate|remove)\b/.test(q) && /\b(seats?|tables?)\b|\bt\d+\b/.test(q)) intent = "admin";
   else if (questionHow && /\b(cancel|cancellation)\b/.test(q)) { intent = "help"; topic = "cancel"; }

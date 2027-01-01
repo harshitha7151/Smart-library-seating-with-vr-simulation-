@@ -1,11 +1,12 @@
 import { z } from "zod";
 import { contextSchema, interpretLocally, representation } from "./assistant-language.js";
 import { tableDisplayLabel } from "../shared/layout-labels.js";
+import { analyticsMetrics } from "./booking-analytics.js";
 
 export const GEMINI_MODEL = "gemini-3.5-flash-lite";
 const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
-const intents = ["search","status","locate","info","help","chat","book","cancel","bookings","navigate","admin","clarify"];
-const topics = ["availability","booked","never-booked","occupied","unavailable","maintenance","all-status","counts","floors","facilities","entrance","outdoors","booking","cancel","check-in","booking-problem","navigation","floor-switch","capabilities","identity","greeting","thanks","study","general"];
+const intents = ["search","status","analytics","locate","info","help","chat","book","cancel","bookings","navigate","admin","clarify"];
+const topics = ["availability","booked","never-booked","analytics","occupied","unavailable","maintenance","all-status","counts","floors","facilities","entrance","outdoors","booking","cancel","check-in","booking-problem","navigation","floor-switch","capabilities","identity","greeting","thanks","study","general"];
 const nullable = type => ({anyOf:[{type},{type:"null"}]});
 const schema = (properties,required=Object.keys(properties)) => ({type:"object",properties,required});
 const interpretationSchema = schema({
@@ -64,6 +65,8 @@ export function createGeminiClient({key=process.env.GEMINI_API_KEY,fetcher=fetch
     const parsed=representation.safeParse(result);
     if (!parsed.success) return {parsed:fallback,mode:"fallback"};
     const p={...parsed.data};
+    if (fallback.intent==="analytics") return {parsed:fallback,mode:"gemini"};
+    if (p.intent==="analytics") return {parsed:fallback,mode:"fallback"};
     if (["book","cancel","admin"].includes(p.intent) && p.intent!==fallback.intent)
       return {parsed:fallback,mode:"fallback"};
     // General questions and explicit library searches must not be reclassified into each other.
@@ -103,6 +106,32 @@ export function createGeminiClient({key=process.env.GEMINI_API_KEY,fetcher=fetch
       {question:redactQuestion(text),recent:history.slice(-4).map(h=>({question:redactQuestion(h.question),answer:redactQuestion(h.answer)}))},chatSchema,1024));
     return result.success ? result.data.answer : null;
   }
+  // Native function calling selects a read-only operation. The server independently
+  // resolves dates/floors and checks the selected metric against the question.
+  async function planAnalytics(text,expected) {
+    if (!key || active>=maxConcurrent) return {mode:"fallback",plan:expected};
+    const name=["never","historical"].includes(expected.metric) ? "list_seat_booking_history" : "get_booking_analytics";
+    const metrics=name==="list_seat_booking_history" ? ["never","historical"] : analyticsMetrics.filter(m=>!["never","historical"].includes(m));
+    active++;
+    try {
+      const response=await fetcher(endpoint,{method:"POST",signal:AbortSignal.timeout(timeoutMs),
+        headers:{"Content-Type":"application/json","x-goog-api-key":key},body:JSON.stringify({
+          systemInstruction:{parts:[{text:"Select the requested read-only booking analytics function. Distinguish current occupancy from historical check-ins, and booking records from unique seats. Never request identities or SQL."}]},
+          contents:[{role:"user",parts:[{text:redactQuestion(text)}]}],
+          tools:[{functionDeclarations:[{name,description:"Count booking records or list seat booking history without personal data.",
+            parameters:{type:"OBJECT",properties:{metric:{type:"STRING",enum:metrics}},required:["metric"]}}]}],
+          toolConfig:{functionCallingConfig:{mode:"ANY",allowedFunctionNames:[name]}}})});
+      if (!response.ok) return {mode:"fallback",plan:expected};
+      const raw=await response.text();if(raw.length>65536)return {mode:"fallback",plan:expected};
+      const candidate=JSON.parse(raw).candidates?.[0];
+      const calls=candidate?.content?.parts?.filter(p=>p.functionCall).map(p=>p.functionCall) || [];
+      const args=z.object({metric:z.enum(metrics)}).strict().safeParse(calls[0]?.args);
+      if(candidate?.finishReason!=="STOP" || calls.length!==1 || calls[0].name!==name || !args.success || args.data.metric!==expected.metric)
+        return {mode:"fallback",plan:expected};
+      return {mode:"gemini-tool",plan:{...expected,metric:args.data.metric}};
+    } catch { return {mode:"fallback",plan:expected}; }
+    finally { active--; }
+  }
   async function explain(result) {
     // Personal booking and action results never leave the backend.
     if (!key || !["table-search","seats","status","locate"].includes(result.kind)) return result;
@@ -122,5 +151,5 @@ export function createGeminiClient({key=process.env.GEMINI_API_KEY,fetcher=fetch
       : `${item.label} is on floor ${item.floor}.`;
     return {...result,message:`${result.message} ${detail}`};
   }
-  return {interpret,explain,converse};
+  return {interpret,explain,converse,planAnalytics};
 }

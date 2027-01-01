@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import express from "express";
 import { interpretLocally, resolveReferences } from "./assistant-language.js";
 import { answerQuestion, registerAssistant } from "./assistant.js";
-import { seatStatusSql, neverBookedSeatsSql } from "./seat-status.js";
+import { seatStatusSql } from "./seat-status.js";
 import { seatSearchSql } from "./assistant-search.js";
+import { seatHistorySql } from "./booking-analytics.js";
 
 // These are language/contract tests, not claims about live seat availability.
 const cases = [
@@ -30,7 +31,7 @@ const cases = [
   ["Find availble seats on floor 4","search","availability",4],["Show booked seats","status","booked"],
   ["Show all currently booked seats","status","booked"],["Which seats are booked on the third floor?","status","booked",3],
   ["Show booked seats on the fourth floor","status","booked",4],["Which tables have booked seats?","status","booked"],
-  ["How many seats are booked right now?","status","booked"],["Is T5-S3 booked?","status","booked"],
+  ["How many seats are booked right now?","analytics","analytics"],["Is T5-S3 booked?","status","booked"],
   ["Show booked seats on both floors","status","booked"],["Show available and booked seats separately","status","all-status"],
   ["Which seats are not available?","status","unavailable"],["Show occupied seats","status","occupied"],
   ["Show seats under maintenance","status","maintenance"],["Book T11 seat 5","book"],
@@ -64,12 +65,12 @@ const answer=(text,pool,extra={})=>answerQuestion({text,body:{...body,...extra},
 for (const question of ["Give seats that have never been booked", "Which seats have never been reserved?",
   "Show seats with zero booking history", "Show seats with no bookings", "show seats never booked on floor 3",
   "Which seats have not ever been booked?"]) test(`history intent: ${question}`,async()=>{
-  const p=interpretLocally(question); assert.equal(p.intent,"status"); assert.equal(p.topic,"never-booked");
+  const p=interpretLocally(question); assert.equal(p.intent,"analytics"); assert.equal(p.topic,"analytics");
   const r=await answer(question,{query:async(sql,args)=>{
-    assert.equal(sql,neverBookedSeatsSql); assert.match(sql,/NOT EXISTS \(SELECT 1 FROM bookings history/);
-    assert.equal(args[2],p.floor); return {rows:[seat("unavailable")]};
+    assert.equal(sql,seatHistorySql); assert.equal(args[0],p.floor); assert.equal(args[4],"never");
+    return {rows:[{seatId:"F3-T5-S3",tableId:"F3-T5",label:"T5",floorNumber:3,number:3}]};
   }});
-  assert.equal(r.seats[0].status,"unavailable"); assert.match(r.message,/no booking records/);
+  assert.equal(r.seats[0].number,3); assert.match(r.message,/no matching booking records/);
 });
 for (const [question,topic] of [["What's your name?","identity"],["Who are you?","identity"],
   ["Hello.","greeting"],["Thank you.","thanks"]]) test(`conversation intent: ${question}`,()=>{

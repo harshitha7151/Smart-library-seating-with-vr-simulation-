@@ -99,7 +99,12 @@ export default function AssistantPage({ onHome, onNavigate, onSelectSeat, onBook
             </div>)}
             {(entry.result.tables?.length || 0)+(entry.result.alternatives?.length || 0)>5 && <button className="account-link" onClick={()=>setExpanded({...expanded,[`tables-${index}`]:!expanded[`tables-${index}`]})}>{expanded[`tables-${index}`] ? "Show fewer tables" : "Show all matching tables"}</button>}
             {entry.result.byTable?.length > 0 && <p className="assistant-muted">{entry.result.byTable.map(t=>`${tableDisplayLabel({id:t.tableId,label:t.label})} · Floor ${t.floorNumber}: ${t.count}`).join(" | ")}</p>}
-            {entry.result.seats && <><div className="assistant-result-list">{[...new Set(entry.result.seats.map(s=>s.status || "available"))].map(status=>{
+            {entry.result.kind==="seat-history" && <><div className="assistant-result-list">{entry.result.seats.slice(0,expanded[index] ? undefined : 20).map(s=><div className="assistant-result" key={s.seatId}>
+              <strong>{tableDisplayLabel({id:s.tableId,label:s.label})} · S{s.number} · Floor {s.floorNumber}</strong>
+              <span>{s.bookingCount} booking records · {s.active ? "Active seat" : "Inactive seat"}</span>
+              {s.active && <button className="account-secondary" onClick={()=>onSelectSeat(s)}>View seat on map</button>}
+            </div>)}</div>{entry.result.seats.length>20 && <button className="account-link" onClick={()=>setExpanded({...expanded,[index]:!expanded[index]})}>{expanded[index] ? "Show less" : `Show all ${entry.result.seats.length} seats`}</button>}</>}
+            {entry.result.seats && entry.result.kind!=="seat-history" && <><div className="assistant-result-list">{[...new Set(entry.result.seats.map(s=>s.status || "available"))].map(status=>{
               const rows=entry.result.seats.filter(s=>(s.status || "available")===status);
               const visible=expanded[index] ? rows : rows.slice(0,20);
               return <div key={status}><h3 className="assistant-status-title">{status} · {rows.length}</h3>{visible.map(s=><div key={s.seatId} className="assistant-result">
