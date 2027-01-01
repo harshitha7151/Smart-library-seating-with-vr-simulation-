@@ -4,6 +4,7 @@ import { contextSchema, resolveReferences } from "./assistant-language.js";
 import { createGeminiClient } from "./gemini-assistant.js";
 import { readOnlyTools } from "./assistant-tools.js";
 import { detectBookingAnalytics, analyticsPlanSchema, runBookingAnalytics } from "./booking-analytics.js";
+import { detectBookingView, bookingViewWindow, getBookingView } from "./booking-view.js";
 
 const gemini = createGeminiClient();
 
@@ -97,11 +98,20 @@ export async function answerQuestion({ text, body, user, pool, now = new Date(),
   if (analytics) {
     const parsedPlan=analyticsPlanSchema.safeParse(analytics);
     if (analytics.unsupportedDate || !parsedPlan.success) return clarify("Please specify a valid calendar date or date range, such as 2026-12-01 to 2026-12-07.");
+    if (parsedPlan.data.scope==="personal" && !user?.id) return {forbidden:true};
     const tool=planAnalytics ? await planAnalytics(text,parsedPlan.data) : {mode:"fallback"};
-    const result=await runBookingAnalytics(pool,parsedPlan.data);
+    const result=await runBookingAnalytics(pool,parsedPlan.data,{userId:user?.id});
     return finish({...result,analyticsMode:tool.mode}, {...original,intent:"analytics",topic:"analytics",floor:parsedPlan.data.floor});
   }
   if (original.intent==="analytics") return clarify("Which booking count or seat history would you like to see?");
+  const bookingView=detectBookingView(text);
+  if (bookingView) {
+    if (!user?.id) return {forbidden:true};
+    const window=bookingViewWindow(text,body,now);
+    if (window.error) return clarify(window.error);
+    const result=await getBookingView(pool,{userId:user.id,view:bookingView,now,window});
+    return finish(result,{...original,intent:"bookings",topic:"booking"});
+  }
   const resolved = resolveReferences(original, context, text);
   if (resolved.clarification) return clarify(resolved.clarification);
   const p = resolved.parsed;
@@ -120,10 +130,11 @@ export async function answerQuestion({ text, body, user, pool, now = new Date(),
       ? `Found ${seats.length} active seats with no booking records in their history. The status beside each seat is its current status.`
       : "No active seats match that scope with zero booking records. Try another floor or table."},p);
   }
-  if (["bookings","cancel","navigate"].includes(p.intent)) {
+  if (["cancel","navigate"].includes(p.intent)) {
     const r = await readOnlyTools.get_my_bookings(pool,{userId:user.id,now});
     return finish({ kind:p.intent, bookings:r.rows, message: !r.rowCount ? "You have no active or upcoming bookings." : r.rowCount > 1 ? "Choose the booking you mean below." : "Your booking is shown below." },p);
   }
+  if (p.intent==="bookings") return clarify("Ask to show your current, upcoming, previous, cancelled, no-show or all bookings.");
   if (p.intent === "info") {
     if (p.topic === "floors") return finish({ kind:"text", message:"SeatSpace covers the third and fourth floors of the RVCE library." },p);
     const r = await pool.query(`SELECT f.floor_number AS "floorNumber",count(DISTINCT t.id) FILTER (WHERE t.is_active AND (t.dimensions->>0)::float8>0 AND (t.dimensions->>1)::float8>0)::int AS "tableCount",count(s.id) FILTER (WHERE t.is_active AND s.is_active)::int AS "seatCount",bool_or(t.outdoor AND t.is_active) AS outdoor FROM library_floors f LEFT JOIN library_tables t ON t.floor_number=f.floor_number LEFT JOIN seats s ON s.table_id=t.id WHERE f.floor_number IN (3,4) AND ($1::smallint IS NULL OR f.floor_number=$1) GROUP BY f.floor_number ORDER BY f.floor_number`,[p.floor]);
@@ -224,7 +235,7 @@ export function registerAssistant(app,{pool,requireUser,requireAdministrator,aiC
     if (!text || text.length>500 || JSON.stringify(req.body || {}).length>48000 || !contextSchema.safeParse(req.body.context || {}).success) return res.status(400).json({error:"Enter a question of up to 500 characters and valid conversation context."});
     try {
       const result=await answerQuestion({text,body:req.body,user:req.user,pool,interpret:aiClient.interpret,converse:aiClient.converse || (()=>null),planAnalytics:aiClient.planAnalytics || (()=>({mode:"fallback"}))});
-      if (result.forbidden) return res.status(403).json({error:"Only administrators can request layout changes."});
+      if (result.forbidden) return res.status(403).json({error:"This request is not authorized."});
       return res.json(await aiClient.explain(result));
     } catch { return res.status(503).json({error:"Library data could not be checked right now. Please try again shortly."}); }
   });

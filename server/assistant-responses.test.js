@@ -29,7 +29,7 @@ const pool = {async query(sql,args) {
     }
     return {rows:[...groups.values()].map(g=>({...g,availableCount:g.seats.length})).filter(g=>g.availableCount>=count)};
   }
-  if(sql.includes("FROM bookings b WHERE user_id=$1")) {
+  if(sql.includes("FROM bookings b WHERE b.user_id=$1") || sql.includes("FROM bookings b WHERE user_id=$1")) {
     assert.equal(args[0],"test-user");
     return {rows:[],rowCount:0};
   }
@@ -62,7 +62,7 @@ const cases = [
   ["Which seats are unavailable?","status",/matching seats/],["Show available and booked seats separately","status",/matching seats/],
   ["Which tables have booked seats?","status",/matching seats/],["How many seats are booked right now?","text",/1 booking records/],
   ["Is T5-S3 booked on floor 3?","status",/matching seat status/],["Is T6-S8 available on floor 3?","status",/Seat status/],
-  ["Is T5-S99 booked?","status",/not found/],["Show my current booking","bookings",/no active/],
+  ["Is T5-S99 booked?","status",/not found/],["Show my current booking","bookings",/no current/],
   ["Cancel my booking","cancel",/no active/],["Where is my booked seat?","navigate",/no active/],
   ["Navigate to my booked seat","navigate",/no active/],["Book T5 seat 3 on floor 3","book",/Confirm below/],
   ["Book T6 seat 8 on floor 3","clarify",/not available/],["Book T5 seat 3","clarify",/multiple floors/],

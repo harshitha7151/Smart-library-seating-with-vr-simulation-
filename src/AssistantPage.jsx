@@ -41,7 +41,7 @@ export default function AssistantPage({ onHome, onNavigate, onSelectSeat, onBook
       }
       const response=await apiRequest("/api/assistant/interpret",{method:"POST",body:JSON.stringify({message:q,
         startAt:start.toISOString(),endAt:end.toISOString(),timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone,
-        useSelectedTime:selectedTime,context:override || context})});
+        useSelectedTime:selectedTime || !!clock,context:override || context})});
       setContext(response.context || {});
       setHistory(h=>[...h,{role:"assistant",result:response}]);
     } catch (failure) {
@@ -114,8 +114,9 @@ export default function AssistantPage({ onHome, onNavigate, onSelectSeat, onBook
                 <button className="account-secondary" disabled={busy} onClick={()=>discuss(s.tableId,s.seatId,s.floorNumber)}>Discuss</button></div>}
             </div>)}</div>;
             })}</div>{entry.result.seats.length>20 && <button className="account-link" onClick={()=>setExpanded({...expanded,[index]:!expanded[index]})}>{expanded[index] ? "Show less" : `Show all ${entry.result.seats.length} seats`}</button>}</>}
-            {entry.result.bookings?.map(b=><div className="assistant-result" key={b.id}><strong>{b.tableLabel || b.tableId} · {b.seatId} · Floor {b.floorNumber}</strong>
-              <span>{new Date(b.startAt).toLocaleString()} – {new Date(b.endAt).toLocaleTimeString()}</span>
+            {entry.result.bookings?.map(b=><div className="assistant-result" key={b.id}><strong>{b.tableLabel || b.tableId} · {b.seatNumber!=null ? `S${b.seatNumber}` : b.seatId} · Floor {b.floorNumber}</strong>
+              <span>{new Date(b.startAt).toLocaleString()} – {new Date(b.endAt).toLocaleString()}</span>
+              {b.status && <span>Status · {b.status.replaceAll("_"," ")}</span>}
               {entry.result.kind==="navigate" && <button className="account-secondary" onClick={()=>onNavigate(b.id)}>Navigate</button>}
               {entry.result.kind==="cancel" && !b.checkedInAt && <button className="account-secondary" disabled={busy} onClick={()=>cancelBooking(b)}>Cancel booking</button>}
             </div>)}
