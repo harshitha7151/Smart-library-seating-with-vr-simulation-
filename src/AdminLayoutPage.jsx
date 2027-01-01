@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiRequest } from "./api";
 import { tableDisplayLabel } from "./layoutLabels";
 import "./AdminLayoutPage.css";
-import AdminAssistant from "./AdminAssistant";
 
 function activeSeatCount(table) {
   return table.seats.filter((seat) => seat.isActive).length;
@@ -404,7 +403,6 @@ export default function AdminLayoutPage({ onHome }) {
       </section>}
       {error && <div className="alp-message error" role="alert">{error}</div>}
       {notice && <div className="alp-message success" role="status">{notice}</div>}
-      <AdminAssistant onChanged={() => loadFloor(floorNumber, true).catch(() => {})} />
       {!snapshot ? <div className="alp-loading" role="status">Loading the database-backed floor plan…</div> : (
         <div className="alp-workspace">
           <section className="alp-plan-card" aria-label={`${snapshot.label} layout editor`}>
