@@ -85,7 +85,8 @@ export default function AssistantPage({ onHome, onNavigate, onSelectSeat, onBook
         {history.map((entry,index)=><article key={index} className={`assistant-message ${entry.role}`}><small>{entry.role==="user" ? "You" : "Library assistant"}</small>
           {entry.text && <p>{entry.text}</p>}
           {entry.booking && <button className="account-secondary" onClick={()=>onNavigate(entry.booking.id)}>Navigate to my seat</button>}
-          {entry.result && <><p>{entry.result.message}</p>
+          {entry.result && <><p className="assistant-answer">{entry.result.message}</p>
+            {entry.result.responseMode && <small>{entry.result.responseMode === "gemini" ? "Answered with Gemini" : "Local fallback"}</small>}
             {entry.result.startAt && <p className="assistant-muted">{new Date(entry.result.endAt)-new Date(entry.result.startAt)<=1 ? "Current status" : `${new Date(entry.result.startAt).toLocaleString()} – ${new Date(entry.result.endAt).toLocaleString()}`}</p>}
             {[...(entry.result.tables || []),...(entry.result.alternatives || [])].slice(0,expanded[`tables-${index}`] ? undefined : 5).map(t=><div className="assistant-result" key={t.tableId}>
               {entry.result.alternatives?.includes(t) && <small>Alternative</small>}

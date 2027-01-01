@@ -20,3 +20,8 @@ export const seatStatusSql = `WITH active_bookings AS (
   FROM seats s JOIN library_tables t ON t.id=s.table_id
   WHERE s.is_active AND t.is_active AND t.floor_number IN (3,4)
     AND ($3::smallint IS NULL OR t.floor_number=$3) ORDER BY t.floor_number,t.id,s.seat_number`;
+
+// History means any booking row, including cancelled and expired reservations.
+// Current status remains independent and uses the same rules as the seat map.
+export const neverBookedSeatsSql = `SELECT current_seats.* FROM (${seatStatusSql}) current_seats
+  WHERE NOT EXISTS (SELECT 1 FROM bookings history WHERE history.seat_id=current_seats."seatId")`;

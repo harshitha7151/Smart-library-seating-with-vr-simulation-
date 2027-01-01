@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import express from "express";
 import { interpretLocally, resolveReferences } from "./assistant-language.js";
 import { answerQuestion, registerAssistant } from "./assistant.js";
-import { seatStatusSql } from "./seat-status.js";
+import { seatStatusSql, neverBookedSeatsSql } from "./seat-status.js";
 import { seatSearchSql } from "./assistant-search.js";
 
 // These are language/contract tests, not claims about live seat availability.
@@ -60,6 +60,38 @@ const now=new Date("2030-01-01T10:00:00Z");
 const body={startAt:"2030-01-01T11:00:00Z",endAt:"2030-01-01T12:00:00Z",timeZone:"UTC"};
 const seat=(status="available",floorNumber=3)=>({seatId:"F3-T5-S3",tableId:"F3-T5",label:"T5",floorNumber,number:3,status,outdoor:false,tablePosition:[0,0]});
 const answer=(text,pool,extra={})=>answerQuestion({text,body:{...body,...extra},user:{id:"own",isAdmin:false},pool,now,interpret:async q=>({parsed:interpretLocally(q),mode:"local"})});
+
+for (const question of ["Give seats that have never been booked", "Which seats have never been reserved?",
+  "Show seats with zero booking history", "Show seats with no bookings", "show seats never booked on floor 3",
+  "Which seats have not ever been booked?"]) test(`history intent: ${question}`,async()=>{
+  const p=interpretLocally(question); assert.equal(p.intent,"status"); assert.equal(p.topic,"never-booked");
+  const r=await answer(question,{query:async(sql,args)=>{
+    assert.equal(sql,neverBookedSeatsSql); assert.match(sql,/NOT EXISTS \(SELECT 1 FROM bookings history/);
+    assert.equal(args[2],p.floor); return {rows:[seat("unavailable")]};
+  }});
+  assert.equal(r.seats[0].status,"unavailable"); assert.match(r.message,/no booking records/);
+});
+for (const [question,topic] of [["What's your name?","identity"],["Who are you?","identity"],
+  ["Hello.","greeting"],["Thank you.","thanks"]]) test(`conversation intent: ${question}`,()=>{
+  const p=interpretLocally(question); assert.equal(p.intent,"chat"); assert.equal(p.topic,topic);
+});
+test("history and current availability are distinct",()=>{
+  assert.equal(interpretLocally("Show available seats").topic,"availability");
+  assert.equal(interpretLocally("Show booked seats").topic,"booked");
+  assert.equal(interpretLocally("Find seats near a window").preference,"unrecorded");
+});
+test("never-booked results respect table and seat filters and expose no identities",async()=>{
+  const r=await answer("Is T5-S3 never booked on floor 3?",{query:async()=>({rows:[
+    {...seat(),userId:"private"},{...seat(),number:4},{...seat(),tableId:"F3-T6",label:"T6"}]})});
+  assert.equal(r.seats.length,1); assert.equal(r.seats[0].userId,undefined);
+});
+test("general conversation uses bounded prior answers and preserves library context",async()=>{
+  let history;
+  const r=await answerQuestion({text:"Explain it more",body:{context:{floor:3,chat:[{question:"What is gravity?",answer:"An attraction."}]}},
+    user:{id:"own"},pool:{query:async()=>{throw Error("unexpected query");}},now,
+    interpret:async q=>({parsed:interpretLocally(q),mode:"local"}),converse:async(_q,h)=>{history=h;return "Gravity attracts masses.";}});
+  assert.equal(history.length,1);assert.equal(r.responseMode,"gemini");assert.equal(r.context.chat.length,2);assert.equal(r.context.floor,3);
+});
 test("reference resolution selects displayed result and never trusts it as availability",async()=>{
   const context={floor:3,results:[{table:"F3-T5",seat:"F3-T5-S3",floor:3}]};
   assert.equal(resolveReferences(interpretLocally("Show the second one"),context,"Show the second one").clarification.length>0,true);

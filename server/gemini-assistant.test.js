@@ -98,3 +98,28 @@ test("fourth-floor public highlights use the same readable table labels as the m
     {tableId:"F4-OPEN-1",label:"",floorNumber:4,availableCount:4,capacity:4}]});
   assert.match(result.message,/Open area 1 \(O1\), floor 4: 4 of 4 seats available/);
 });
+
+test("Gemini generates conversational answers with bounded redacted history",async()=>{
+  let body;
+  const client=createGeminiClient({key:"test",fetcher:async(_url,options)=>{
+    body=JSON.parse(options.body);return response({answer:"A loop repeats a set of instructions."});
+  }});
+  const answer=await client.converse("Explain loops",Array.from({length:6},(_,i)=>({
+    question:`Question ${i} student@example.com`,answer:"A previous answer"})));
+  assert.match(answer,/loop/);
+  const input=JSON.parse(body.contents[0].parts[0].text);
+  assert.equal(input.recent.length,4);assert.doesNotMatch(JSON.stringify(input),/student@example.com/);
+  assert.ok(body.generationConfig.responseJsonSchema.properties.answer);
+});
+for(const [name,fetcher] of [["quota",async()=>({ok:false,status:429})],
+  ["invalid",async()=>response({answer:42})],["network",async()=>{throw Error("network");}]])
+  test(`conversation ${name} falls back without invented output`,async()=>{
+    const client=createGeminiClient({key:"test",fetcher});assert.equal(await client.converse("Explain gravity"),null);
+  });
+test("Gemini cannot turn a never-booked request into current booked status",async()=>{
+  const question="Show seats that have never been booked on floor 4";
+  const local=interpretLocally(question);
+  const client=createGeminiClient({key:"test",fetcher:async()=>response({...local,topic:"booked"})});
+  const result=await client.interpret(question);
+  assert.equal(result.parsed.topic,"never-booked");assert.equal(result.parsed.floor,4);
+});

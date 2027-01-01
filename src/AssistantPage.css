@@ -11,6 +11,7 @@
 .assistant-message.assistant { background:#f1f3eb; margin-right:6%; }
 .assistant-message small,.assistant-muted { color:#52695d; font-size:12px; }
 .assistant-message p { margin:5px 0 10px; }
+.assistant-answer { white-space:pre-wrap; line-height:1.55; }
 .assistant-result,.assistant-result-list { display:grid; gap:8px; }
 .assistant-result { background:#fffefa; border:1px solid #dbe3d7; padding:12px; border-radius:9px; margin:7px 0; }
 .assistant-result span { font-size:13px; color:#52695d; }

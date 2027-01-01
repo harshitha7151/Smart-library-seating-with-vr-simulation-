@@ -1,8 +1,8 @@
-import { qualifyTables, seatSearchSql } from "./assistant-search.js";
+import { qualifyTables } from "./assistant-search.js";
 import { requestedClockRange, matchesClock, requestedDay, matchesDay } from "../shared/assistant-time.js";
 import { contextSchema, resolveReferences } from "./assistant-language.js";
 import { createGeminiClient } from "./gemini-assistant.js";
-import { effectiveBookingStatus, seatStatusSql } from "./seat-status.js";
+import { readOnlyTools } from "./assistant-tools.js";
 
 const gemini = createGeminiClient();
 
@@ -47,9 +47,19 @@ const guidance = {
   capabilities: "I can find seats and tables, check booked or unavailable seats, explain booking and check-in, locate tables, and show your own bookings or directions. Ask a question or select a result to continue.",
   greeting: "Hello! I can help you find a seat, check availability, or manage your own bookings. What would you like to do?",
   thanks: "You're welcome! Let me know if you need help with the library.",
+  identity: "I'm the SeatSpace Library Assistant. I can help with seats, bookings and library directions.",
   study: "For a quieter study spot, try a smaller table or an outdoor area if available. Tell me your preferred floor and time, and I can check actual seats.",
-  general: "I'm here to help with SeatSpace and library questions. You can ask me about seats, bookings, floors, or directions.",
+  general: "Gemini is unavailable right now. I can still help with SeatSpace seats, bookings, floors and directions.",
 };
+
+// Read-only tool. No booking identities or student data are selected.
+export async function searchNeverBookedSeats(pool,{floor,table,seat,now}) {
+  const result=await readOnlyTools.search_never_booked_seats(pool,{now,floor});
+  return result.rows.filter(row=>!table || row.tableId.toUpperCase()===table.toUpperCase()
+      || row.tableId.toUpperCase().endsWith(`-${table.toUpperCase()}`) || String(row.label).split(/\s/)[0].toUpperCase()===table.toUpperCase())
+    .filter(row=>!seat || row.number===seat)
+    .map(({seatId,tableId,label,floorNumber,number,status})=>({seatId,tableId,label,floorNumber,number,status}));
+}
 
 function makeContext(parsed, data) {
   let results = [];
@@ -64,11 +74,13 @@ function makeContext(parsed, data) {
     results: results.slice(0,1000),lastSearch };
 }
 
-export async function answerQuestion({ text, body, user, pool, now = new Date(), interpret = gemini.interpret }) {
+export async function answerQuestion({ text, body, user, pool, now = new Date(), interpret = gemini.interpret, converse = gemini.converse }) {
   const context = contextSchema.parse(body.context || {});
   const { parsed: original, mode } = await interpret(text, context);
   const finish = (data, parsed = original) => {
     const next=makeContext(parsed,data);
+    if (context.chat?.length) next.chat=context.chat;
+    if (data.responseMode) next.chat=[...(context.chat || []),{question:text,answer:data.message.slice(0,4000)}].slice(-4);
     if (!["table-search","status","seats","book","locate"].includes(data.kind)) {
       next.results=context.results || []; next.table=context.table || null; next.seat=context.seat || null;
       next.floor=parsed.floor || context.floor || null;
@@ -85,16 +97,26 @@ export async function answerQuestion({ text, body, user, pool, now = new Date(),
   if (selection) { p.floor = selection.floor; p.table = selection.table; }
   if (p.intent === "admin") return user.isAdmin ? finish({ kind:"admin", message:"Use the protected Admin assistant to review and confirm layout changes." },p)
     : { forbidden:true };
-  if (["help","chat"].includes(p.intent)) return finish({ kind:"text", message:guidance[p.topic] || guidance.general },p);
+  if (p.intent === "chat") {
+    const answer=converse ? await converse(text,context.chat || []) : null;
+    return finish({kind:"text",responseMode:answer ? "gemini" : "local",message:answer || guidance[p.topic] || guidance.general},p);
+  }
+  if (p.intent === "help") return finish({ kind:"text", message:guidance[p.topic] || guidance.general },p);
+  if (p.intent === "status" && p.topic === "never-booked") {
+    const seats=await searchNeverBookedSeats(pool,{floor:p.floor,table:p.table,seat:p.seat,now});
+    return finish({kind:"status",seats,message:seats.length
+      ? `Found ${seats.length} active seats with no booking records in their history. The status beside each seat is its current status.`
+      : "No active seats match that scope with zero booking records. Try another floor or table."},p);
+  }
   if (["bookings","cancel","navigate"].includes(p.intent)) {
-    const r = await pool.query(`SELECT id,seat_id AS "seatId",booked_table_id AS "tableId",booked_table_label AS "tableLabel",booked_floor_number AS "floorNumber",start_at AS "startAt",end_at AS "endAt",checked_in_at AS "checkedInAt" FROM bookings b WHERE user_id=$1 AND ${effectiveBookingStatus("b")}='confirmed' AND end_at>$2 ORDER BY start_at`, [user.id,now]);
+    const r = await readOnlyTools.get_my_bookings(pool,{userId:user.id,now});
     return finish({ kind:p.intent, bookings:r.rows, message: !r.rowCount ? "You have no active or upcoming bookings." : r.rowCount > 1 ? "Choose the booking you mean below." : "Your booking is shown below." },p);
   }
   if (p.intent === "info") {
     if (p.topic === "floors") return finish({ kind:"text", message:"SeatSpace covers the third and fourth floors of the RVCE library." },p);
     const r = await pool.query(`SELECT f.floor_number AS "floorNumber",count(DISTINCT t.id) FILTER (WHERE t.is_active AND (t.dimensions->>0)::float8>0 AND (t.dimensions->>1)::float8>0)::int AS "tableCount",count(s.id) FILTER (WHERE t.is_active AND s.is_active)::int AS "seatCount",bool_or(t.outdoor AND t.is_active) AS outdoor FROM library_floors f LEFT JOIN library_tables t ON t.floor_number=f.floor_number LEFT JOIN seats s ON s.table_id=t.id WHERE f.floor_number IN (3,4) AND ($1::smallint IS NULL OR f.floor_number=$1) GROUP BY f.floor_number ORDER BY f.floor_number`,[p.floor]);
     if (p.topic === "entrance") {
-      const e = await pool.query(`SELECT floor_number AS "floorNumber",layout->'entrance' AS entrance FROM library_floors WHERE floor_number IN (3,4) AND ($1::smallint IS NULL OR floor_number=$1) ORDER BY floor_number`,[p.floor]);
+      const e = await readOnlyTools.get_library_layout(pool,{floor:p.floor});
       return finish({ kind:"entrances", entrances:e.rows.filter(x=>x.entrance?.pos), message:"The mapped entrance locations are shown below. Open the floor plan to see them." },p);
     }
     if (p.topic === "facilities" || p.topic === "outdoors") return finish({kind:"text",message:r.rows.map(x=>`Floor ${x.floorNumber}: ${x.outdoor ? "outdoor seating is mapped" : "no outdoor seating is marked"}.`).join(" ")+" The layout also records features such as the entrance and shelving; individual charging points and windows are not verified."},p);
@@ -124,7 +146,8 @@ export async function answerQuestion({ text, body, user, pool, now = new Date(),
   const matchesTable = row => !table || row.tableId.toUpperCase()===table.toUpperCase() || row.tableId.toUpperCase().endsWith(`-${table.toUpperCase()}`) || String(row.label).split(/\s/)[0].toUpperCase()===table.toUpperCase();
   const range = { startAt:start.toISOString(), endAt:end.toISOString() };
   if (p.intent === "status" || p.intent === "locate" || p.intent === "book" || selection || p.seat) {
-    const r = await pool.query(seatStatusSql,[start,end,p.floor]);
+    const tool=p.intent==="status" && p.topic==="booked" && !p.seat ? readOnlyTools.search_booked_seats : readOnlyTools.get_seat_details;
+    const r = await tool(pool,{start,end,floor:p.floor});
     let rows = r.rows.filter(matchesTable).filter(x=>!p.seat || x.number===p.seat)
       .filter(x=>!selection?.seat || x.seatId===selection.seat);
     if (p.intent === "locate") {
@@ -160,25 +183,25 @@ export async function answerQuestion({ text, body, user, pool, now = new Date(),
   const count=p.count ?? 1;
   if (count<1 || count>100) return clarify("Request between 1 and 100 seats.");
   if (count===1 && !p.maximum && !p.consecutive && !p.preference && !table && !/\btables?\b/i.test(text)) {
-    const r=await pool.query(seatStatusSql,[start,end,p.floor]);
-    const seats=r.rows.filter(x=>x.status==="available" && !resolved.exclude?.some(e=>e.seat===x.seatId || (!e.seat && e.table===x.tableId)))
+    const r=await readOnlyTools.search_available_seats(pool,{start,end,floor:p.floor});
+    const seats=r.matches.filter(x=>!resolved.exclude?.some(e=>e.seat===x.seatId || (!e.seat && e.table===x.tableId)))
       .map(({seatId,tableId,label,floorNumber,number,status})=>({seatId,tableId,label,floorNumber,number,status}));
     return finish({kind:"seats",seats,...range,message:seats.length ? `Found ${seats.length} available seats ${useNow ? "right now" : "for the selected interval"}.` : "No seats are available for this interval. Try another floor or time."},p);
   }
   if (p.preference === "outdoors") {
     // Outdoor tables are checked against the same live availability rows, not inferred from labels.
-    const r=await pool.query(seatStatusSql,[start,end,p.floor]);
+    const r=await readOnlyTools.get_seat_details(pool,{start,end,floor:p.floor});
     const seats=r.rows.filter(x=>x.outdoor && x.status==="available" && matchesTable(x)).map(({seatId,tableId,label,floorNumber,number,status})=>({seatId,tableId,label,floorNumber,number,status}));
     if (count>1 || p.consecutive) return clarify("For a group, ask for a table on a floor; outdoor group suitability needs a specific table.");
     return finish({kind:"seats",seats,...range,message:seats.length ? "Available outdoor seats for this interval." : "No mapped outdoor seats are available for this interval."},p);
   }
   if (p.preference === "screen" && ![3,4].includes(p.floor)) return clarify("Choose a floor to search near its recorded display.");
-  const r=await pool.query(seatSearchSql,[start,end,p.floor,table ? [table.toUpperCase()] : null,count,count===1 && !p.maximum]);
+  const r=await readOnlyTools.find_group_seats(pool,{start,end,floor:p.floor,table,count,includeAreas:count===1 && !p.maximum});
   const excludeTables = rows => rows.filter(t=>!resolved.exclude?.some(e=>e.table===t.tableId));
   const tables=qualifyTables(excludeTables(r.rows),{count,consecutive:p.consecutive,preference:p.preference});
   if (tables.length) return finish({kind:"table-search",tables:p.maximum?tables.slice(0,1):tables.slice(0,20),...range,requestedSeats:count,
     message:`Matching tables ${useNow ? "right now" : "for the selected interval"}${p.consecutive ? " with consecutive seat numbers" : ""}.`},p);
-  const alt=await pool.query(seatSearchSql,[start,end,p.floor,table ? [table.toUpperCase()] : null,1,count===1 && !p.maximum]);
+  const alt=await readOnlyTools.find_group_seats(pool,{start,end,floor:p.floor,table,count:1,includeAreas:count===1 && !p.maximum});
   return finish({kind:"table-search",tables:[],alternatives:qualifyTables(excludeTables(alt.rows),{count:1,preference:p.preference}).slice(0,5),...range,requestedSeats:count,
     message:`No single table has ${count} available ${p.consecutive ? "consecutive " : ""}seats for this interval. Alternatives, if shown, have fewer seats or do not meet the full request.`},p);
 }
@@ -188,7 +211,7 @@ export function registerAssistant(app,{pool,requireUser,requireAdministrator,aiC
     const text=typeof req.body?.message==="string" ? req.body.message.trim() : "";
     if (!text || text.length>500 || JSON.stringify(req.body || {}).length>48000 || !contextSchema.safeParse(req.body.context || {}).success) return res.status(400).json({error:"Enter a question of up to 500 characters and valid conversation context."});
     try {
-      const result=await answerQuestion({text,body:req.body,user:req.user,pool,interpret:aiClient.interpret});
+      const result=await answerQuestion({text,body:req.body,user:req.user,pool,interpret:aiClient.interpret,converse:aiClient.converse || (()=>null)});
       if (result.forbidden) return res.status(403).json({error:"Only administrators can request layout changes."});
       return res.json(await aiClient.explain(result));
     } catch { return res.status(503).json({error:"Library data could not be checked right now. Please try again shortly."}); }

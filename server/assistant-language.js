@@ -2,7 +2,7 @@ import { z } from "zod";
 
 // A bounded semantic representation. Neither a model nor a client can supply SQL or an identity.
 const intents = ["search", "status", "locate", "info", "help", "chat", "book", "cancel", "bookings", "navigate", "admin", "clarify"];
-const topics = ["availability", "booked", "occupied", "unavailable", "maintenance", "all-status", "counts", "floors", "facilities", "entrance", "outdoors", "booking", "cancel", "check-in", "booking-problem", "navigation", "floor-switch", "capabilities", "greeting", "thanks", "study", "general"];
+const topics = ["availability", "booked", "never-booked", "occupied", "unavailable", "maintenance", "all-status", "counts", "floors", "facilities", "entrance", "outdoors", "booking", "cancel", "check-in", "booking-problem", "navigation", "floor-switch", "capabilities", "identity", "greeting", "thanks", "study", "general"];
 export const representation = z.object({
   intent: z.enum(intents), topic: z.enum(topics), floor: z.number().int().min(1).max(99).nullable(),
   table: z.string().regex(/^T\d{1,4}$/).nullable(), seat: z.number().int().min(1).max(999).nullable(),
@@ -15,6 +15,7 @@ export const contextSchema = z.object({ floor: z.number().int().min(3).max(4).nu
   lastSearch: representation.pick({topic:true,count:true,together:true,consecutive:true,maximum:true,preference:true})
     .extend({intent:z.enum(["search","status"])}).optional(),
   results: z.array(z.object({ table: z.string().max(100), seat: z.string().max(120).nullable(), floor: z.number().int().min(3).max(4) })).max(1000).optional(),
+  chat: z.array(z.object({ question:z.string().max(500), answer:z.string().max(4000) })).max(4).optional(),
 });
 const numbers = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
 const ordinalWords = { first: 1, second: 2, third: 3, fourth: 4, fifth: 5 };
@@ -55,7 +56,9 @@ export function interpretLocally(text) {
     : /\b(window|charging|socket)\b/.test(q) ? "unrecorded" : null;
   const questionHow = /\b(how|why|what happens|what if|don't understand|do not understand|confused)\b/.test(q);
   let intent = "clarify", topic = "general";
-  if (/\b(add|move|deactivate|remove)\b/.test(q) && /\b(seats?|tables?)\b|\bt\d+\b/.test(q)) intent = "admin";
+  if (/\b(seats?|tables?|places?|ones?|s\d+|t\d+)\b/.test(q) && /\b(never\s+(?:been\s+)?(?:booked|reserved|used)|(?:zero|no|without|no previous)\s+(?:booking|bookings|reservation|reservations)(?:\s+history)?|(?:not|haven't|hasn't)\s+ever\s+(?:been\s+)?(?:booked|reserved))\b/.test(q)) { intent = "status"; topic = "never-booked"; }
+  else if (/\b(hash table|database table|periodic table|table in sql|table in python)\b/.test(q) && !/\b(seatspace|library|booking|floor)\b/.test(q)) { intent = "chat"; topic = "general"; }
+  else if (/\b(add|move|deactivate|remove)\b/.test(q) && /\b(seats?|tables?)\b|\bt\d+\b/.test(q)) intent = "admin";
   else if (questionHow && /\b(cancel|cancellation)\b/.test(q)) { intent = "help"; topic = "cancel"; }
   else if (questionHow && /\b(miss|check.?in|late|grace)\b/.test(q)) { intent = "help"; topic = "check-in"; }
   else if (questionHow && /\b(booking|book|reserve|reservation)\b/.test(q)) { intent = "help"; topic = /\bwhy\b/.test(q) ? "booking-problem" : "booking"; }
@@ -63,7 +66,9 @@ export function interpretLocally(text) {
   else if (questionHow && /\b(navigate|directions|route|reach)\b/.test(q)) { intent = "help"; topic = "navigation"; }
   else if (/\b(thank|thanks|thank you)\b/.test(q)) { intent = "chat"; topic = "thanks"; }
   else if (/^(hello|hi|hey|good (morning|afternoon|evening))[!., ]*$/.test(q)) { intent = "chat"; topic = "greeting"; }
-  else if (/\b(what can you do|help me|can you help|how does seatspace|how does this work|what is seatspace)\b/.test(q)) { intent = "help"; topic = "capabilities"; }
+  else if (/\b(what can you do|can you help|how does seatspace|how does this work|what is seatspace)\b/.test(q) || /^help me[!.? ]*$/.test(q)) { intent = "help"; topic = "capabilities"; }
+  else if (floor && /\b(what about|how about|and on)\b/.test(q)) { intent = "search"; topic = "availability"; }
+  else if (/\b(what(?:'s| is) your name|who (?:are|r) you|what are you|your identity)\b/.test(q)) { intent = "chat"; topic = "identity"; }
   else if (/\b(cancel|cancellation)\b/.test(q)) intent = "cancel";
   else if (/\b(navigate|directions|route|take me|reach my)\b/.test(q) || /\bwhere(?:'s| is) my (?:booked )?seat\b/.test(q)) { intent = "navigate"; topic = "navigation"; }
   else if (/\bcan i book another (?:seat|booking)\b/.test(q)) { intent = "help"; topic = "booking-problem"; }
@@ -74,7 +79,7 @@ export function interpretLocally(text) {
   }
   else if (/\b(how many|number of|which floor|count)\b/.test(q) && /\bavailable\b/.test(q) && /\b(seats?|places?)\b/.test(q)) { intent = "status"; topic = "availability"; }
   else if (/\b(how many floors?|which floors|floors? available)\b/.test(q)) { intent = "info"; topic = "floors"; }
-  else if (/\b(how many|number of|difference|more seats|count)\b/.test(q)) { intent = "info"; topic = "counts"; }
+  else if (/\b(how many|number of|difference|more seats|count)\b/.test(q) && /\b(seats?|tables?|floors?|library)\b/.test(q)) { intent = "info"; topic = "counts"; }
   else if (/\b(where|location)\b/.test(q) && tableMatch) intent = "locate";
   else if (/\b(where)\b/.test(q) && /\bentrance\b/.test(q)) { intent = "info"; topic = "entrance"; }
   else if (/\b(where|which|show)\b/.test(q) && /\b(outdoor|patio)\b/.test(q) && /\b(seating|areas?)\b/.test(q)) { intent = "info"; topic = "outdoors"; }
@@ -82,7 +87,7 @@ export function interpretLocally(text) {
   else if (/\b(confused|choosing a seat)\b/.test(q)) { intent = "help"; topic = "booking"; }
   else if (/\b(study|studying)\b/.test(q) && !/\b(seats?|table|available)\b/.test(q)) { intent = "chat"; topic = "study"; }
   else if (/\b(seat|seats|table|tables|people|available|vacant|together|sit|sit together)\b/.test(q) || ordinal || /\b(more options|another one|same floor|that one|this one|show me it)\b/.test(q)) { intent = "search"; topic = "availability"; }
-  else if (/^(what|why|when|who|tell me|explain)\b/.test(q)) { intent = "chat"; topic = "general"; }
+  else if (!/\b(seatspace|library|booking|reservation|floor|seat|table|chair)\b/.test(q)) { intent = "chat"; topic = "general"; }
   const refer = !!ordinal || /\b(it|that one|there|same floor|another one|more options|this one|which table has the most)\b/.test(q);
   return { intent, topic, floor, table: tableMatch ? `T${tableMatch[1]}` : null, seat: seatMatch ? Number(seatMatch[1]) : null,
     count: count ?? null, together: count > 1 || /\b(together|same table|one table)\b/.test(q),
@@ -95,6 +100,7 @@ export function resolveReferences(parsed, context = {}, text = "") {
   if (p.floor && context.lastSearch && /\b(what about|how about|and)\b/i.test(text)) {
     return {parsed:{...p,...context.lastSearch,floor:p.floor,table:null,seat:null,refer:false}};
   }
+  if (p.intent === "chat") return { parsed:p };
   if (!p.refer) return { parsed: p };
   if (!context.floor && !context.table && !context.seat && !context.results?.length
       && /\b(it|that one|this one|there|same floor|another one|more options)\b/i.test(text))
